@@ -2046,3 +2046,70 @@ test('remote alias shows a concise header and reattach hint', async () => {
     else process.env.DSH_ATTACH_NO_EXIT_HINT = previousHint;
   }
 });
+
+test('--allow-dir grants the first opened session before its prompt', async () => {
+  const previous = process.env.DSH_ATTACH_NO_MOUSE;
+  process.env.DSH_ATTACH_NO_MOUSE = '1';
+  const terminal = { columns: 80, rows: 24 };
+  const tui = new FakeTui(terminal);
+  const client = new FakeClient();
+  const app = new AttachApp(client, {
+    session: 's1',
+    allowDirs: ['/shared', '/cache'],
+    prompt: 'work',
+    logPath: 'off',
+    terminal,
+    tui,
+  });
+  const running = app.run();
+  try {
+    for (let attempt = 0; attempt < 100
+      && !client.requestCalls.some((call) => call.method === 'session.prompt'); attempt += 1) {
+      await wait(5);
+    }
+    const methods = client.requestCalls.map((call) => call.method);
+    const grants = client.requestCalls.filter((call) => call.method === 'sandbox.allowDir');
+    assert.deepEqual(grants.map((call) => call.params.directory), ['/shared', '/cache']);
+    const openIndex = methods.indexOf('session.open');
+    const firstGrant = methods.indexOf('sandbox.allowDir');
+    const promptIndex = methods.indexOf('session.prompt');
+    assert.ok(openIndex >= 0 && openIndex < firstGrant, 'grants follow the session open');
+    assert.ok(firstGrant < promptIndex, 'grants precede the prompt');
+    assert.ok(app.sandboxRoots.has('/shared') && app.sandboxRoots.has('/cache'));
+    assert.deepEqual(app.startupWritableRoots, [], 'startup roots are consumed once');
+  } finally {
+    if (!app.quitting) app.quit('test');
+    await running;
+    if (previous === undefined) delete process.env.DSH_ATTACH_NO_MOUSE;
+    else process.env.DSH_ATTACH_NO_MOUSE = previous;
+  }
+});
+
+test('--allow-dir warns and drops the roots on a Host without sandbox.roots', async () => {
+  const previous = process.env.DSH_ATTACH_NO_MOUSE;
+  process.env.DSH_ATTACH_NO_MOUSE = '1';
+  const terminal = { columns: 80, rows: 24 };
+  const tui = new FakeTui(terminal);
+  const client = new FakeClient();
+  client.host = { capabilities: ['session.fork'], pluginVersion: '2026.1112.0920' };
+  const app = new AttachApp(client, { session: 's1', allowDirs: ['/shared'], logPath: 'off', terminal, tui });
+  const running = app.run();
+  try {
+    for (let attempt = 0; attempt < 100
+      && (app.state.sessionId !== 's1' || app.startupWritableRoots.length > 0); attempt += 1) {
+      await wait(5);
+    }
+    assert.equal(app.state.sessionId, 's1');
+    assert.equal(client.requestCalls.some((call) => call.method === 'sandbox.allowDir'), false);
+    assert.deepEqual(app.startupWritableRoots, []);
+    assert.ok(
+      app.rows.some((row) => typeof row.text === 'string' && row.text.includes('cannot register --allow-dir roots')),
+      'the unsupported Host produces a warning note',
+    );
+  } finally {
+    if (!app.quitting) app.quit('test');
+    await running;
+    if (previous === undefined) delete process.env.DSH_ATTACH_NO_MOUSE;
+    else process.env.DSH_ATTACH_NO_MOUSE = previous;
+  }
+});

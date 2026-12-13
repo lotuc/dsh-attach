@@ -150,7 +150,6 @@ test('parses repeatable and comma-separated --tag values', () => {
 test('rejects every exec-only flag outside --exec', () => {
   const cases = [
     [['--jsonl'], /--jsonl requires --exec/u],
-    [['--allow-dir', '/tmp'], /--allow-dir requires --exec/u],
     [['--permission', 'auto'], /--permission requires --exec/u],
     [['--model', 'p/m'], /--model requires --exec/u],
     [['--preset', 'minimal'], /--preset requires --exec/u],
@@ -164,6 +163,21 @@ test('rejects every exec-only flag outside --exec', () => {
     [['--approval-rules', 'rules.toml'], /--approval-rules requires --exec/u],
   ];
   for (const [argv, pattern] of cases) usageError(argv, pattern);
+});
+
+test('accepts --allow-dir outside --exec for the interactive TUI', () => {
+  const options = parsed(['--allow-dir', '/one', '--allow-dir', '~/two']);
+  assert.equal(options.exec, undefined);
+  assert.equal(options.acp, undefined);
+  assert.equal(options.allowDirs[0], '/one');
+  assert.equal(options.allowDirs[1].startsWith('~'), false, 'local home paths are expanded');
+  assert.deepEqual(parsed(['--allow-dir', '/three', '--acp']).allowDirs, ['/three']);
+});
+
+test('rejects --allow-dir in modes that never open a Session', () => {
+  usageError(['--allow-dir', '/tmp', '--list'], /--allow-dir cannot be combined with --list/u);
+  usageError(['--allow-dir', '/tmp', '--models'], /--allow-dir cannot be combined with --models/u);
+  usageError(['--allow-dir', '/tmp', '--preview', 's1'], /--allow-dir cannot be combined with --preview/u);
 });
 
 test('validates exec flag values and incompatibilities', () => {

@@ -115,8 +115,9 @@ and generic-client examples.
   activity labels, token/context/permission status.
 - **Interaction**: approvals with risk facts, session/always/reject-note quick
   actions, questions, optional whitelist + LLM auto-approval (`/approvals`),
-  runtime session writable roots (`/sandbox`), first-win approvals across TUI
-  and native Web, goals, plan mode, todo list, queue.
+  runtime session writable roots (`/sandbox`, plus `--allow-dir` at startup),
+  first-win approvals across TUI and native Web, goals, plan mode, todo list,
+  queue.
 - **Search and history**: `/find`, `Ctrl+R`/`/history`, durable older pages.
 - **Subagents**: lineage, read-only history, continue/interrupt, parent navigation.
 - **Cache isolation**: `--cache-root <path|@cwd|@session>` keeps Clojure, Maven, Gradle and other tool caches out of the home directory.

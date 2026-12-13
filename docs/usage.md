@@ -50,11 +50,17 @@ printf 'summarize this repository' | dsh-attach --exec
 
 ### Sandbox, permission, model, preset, and title
 
-`--allow-dir <path>` (repeatable, `~` expanded) registers a writable root for
-the Session after it opens and before the prompt. The Host must advertise
-`sandbox.roots`; if it does not, rejects the directory (`invalid-root`), or
-leaves the grant unregistered, exec fails before sending the prompt. Grants are
-runtime-only and disappear when the Session detaches.
+`--allow-dir <path>` (repeatable, `~` expanded) registers a runtime writable
+root. With `--exec` and `--acp` it is applied after the Session opens and
+before the prompt, and a failure is fatal: a Host without `sandbox.roots`, a
+rejected directory (`invalid-root`), or an unregistered grant stops the run
+before the prompt is sent. In the interactive TUI it applies to the first
+Session this terminal opens, before any prompt, and is best-effort instead of
+fatal: an unsupported Host or a bad path produces a note and the TUI keeps
+running. Either way the roots appear in `/sandbox dirs`, survive a reconnect
+on the same Session, and disappear when the Session detaches. They are not
+inherited by a Session you switch to (or by a subagent); use
+`/sandbox allow-dir` there.
 
 `--permission <read-only|workspace-write|danger-full-access|auto>` applies
 `/permission <value>` after opening the Session and before the prompt. A Host

@@ -378,6 +378,12 @@ runtime-only and per Session: they are not persisted and disappear on detach,
 Session switch, Host stop, or resume/fork. Reopening a Session registers the
 cache root again.
 
+The interactive TUI accepts the same option at startup: `--allow-dir <path>`
+(repeatable) grants the first Session this terminal opens. It goes through the
+same `sandbox.allowDir` route, shows up in `/sandbox dirs`, is re-applied after
+a reconnect, and is reported as a note instead of aborting the TUI when the
+Host cannot register it.
+
 Headless exec uses the same routes explicitly. `--exec --allow-dir <path>`
 (repeatable) calls `sandbox.allowDir` after the Session opens and before the
 prompt. Because the caller required that writable root, exec fails before

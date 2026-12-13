@@ -115,7 +115,7 @@ The TUI needs a TTY; use `--list` or `--exec` in scripts.
 | `--approval-rules <file\|@default>` | With `--exec`, load scoped rules (TOML/JSONC); `@default` reads the TUI's auto-approve policy. |
 | `--approve` | With `--exec`, allow every approval (dangerous). |
 | `--exec-timeout <seconds>` | Cancel a stalled exec; default 1800, `0` waits forever. |
-| `--allow-dir <path>` | With `--exec` or `--acp`, register a writable root; repeatable, `~` expanded. |
+| `--allow-dir <path>` | Register a runtime writable root for the TUI's first Session, or, with `--exec`/`--acp`, before the prompt; repeatable, `~` expanded. |
 | `--permission <preset>` | With `--exec` or `--acp`, apply `read-only`, `workspace-write`, `danger-full-access`, or `auto`. |
 | `--model <provider/model>` | With `--exec` or `--acp`, select the provider/model. |
 | `--preset <id>` | With `--exec`, create the new Session with this agent preset; incompatible with `--session`. |
