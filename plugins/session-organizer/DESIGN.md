@@ -19,9 +19,9 @@ dropped on migration. A workspace is an attribute of a session, not a
 container the plugin creates, renames or joins.
 
 Subagent sessions are not listed. A fork may keep a parent id while remaining
-an ordinary Session; only `origin === 'subagent'` marks a subagent. Their running counts are attributed to
-their root session (see `/agents`), so a root whose own turn ended but whose
-subagents still run appears as **Active**.
+an ordinary Session; only `origin === 'subagent'` marks a subagent. Their
+running counts are derived in the Client from the session list, so a root whose
+own turn ended but whose subagents still run appears as **Active**.
 
 ## The document
 
@@ -69,13 +69,12 @@ snapshot it already holds.
 
 | Module | Responsibility | Interface / invariants |
 | --- | --- | --- |
-| [`index.js`](index.js) | Host: HTTP routes, document persistence, `sessionOrganizerTags` service | Four routes, one service; owns the document |
-| [`src/host/agents.js`](src/host/agents.js) | Root-session subagent counts | `createSubagentCounts`; 5 second cache; 503 on a controller/list failure; no HTTP imports |
+| [`index.js`](index.js) | Host: HTTP routes, document persistence, `sessionOrganizerTags` service | Three routes, one service; owns the document |
 | [`src/shared/document.js`](src/shared/document.js) | Tag/prefs/state rules and migration | Pure; no Node or React imports; used by both halves |
-| [`src/shared/routes.js`](src/shared/routes.js) | Route paths shared by the Host and the store | Four path constants; no behavior |
-| [`src/shared/session.js`](src/shared/session.js) | DSH row predicates | `isSubagentSession` shared by the Host counter and the panel; grouping reads `workspaceId` directly |
-| [`src/client/store.js`](src/client/store.js) | Fetch transport and document cache | `subscribe/getSnapshot/load/savePrefs/flushPrefs/refreshTags/changeTags/refreshAgents`; a failed load stops persistence (changeTags refuses; view prefs may change locally; a 200 without a state object is a failure), a legacy load schedules one prefs write, prefs are debounced last-write-wins, tag reads/writes share one queue, `changeTags` returns `{ tags, dropped }`, tag refresh never clobbers prefs, agent counts live in the snapshot |
-| [`src/client/derive.js`](src/client/derive.js) | Filtering, attention lenses, list sections, board columns | Pure; takes sessions/tags/filters/time/`t`; no React or fetch |
+| [`src/shared/routes.js`](src/shared/routes.js) | Route paths shared by the Host and the store | Three path constants; no behavior |
+| [`src/shared/session.js`](src/shared/session.js) | DSH row predicates | `isSubagentSession` shared by the Client counter and the panel filter; grouping reads `workspaceId` directly |
+| [`src/client/store.js`](src/client/store.js) | Fetch transport and document cache | `subscribe/getSnapshot/load/savePrefs/flushPrefs/refreshTags/changeTags`; a failed load stops persistence (changeTags refuses; view prefs may change locally; a 200 without a state object is a failure), a legacy load schedules one prefs write, prefs are debounced last-write-wins, tag reads/writes share one queue, `changeTags` returns `{ tags, dropped }`, tag refresh never clobbers prefs |
+| [`src/client/derive.js`](src/client/derive.js) | Filtering, attention lenses, subagent counts, tag activity/trailing items, list sections, board columns | Pure; takes sessions/tags/filters/time/`t`; no React or fetch |
 | [`src/client/session-actions.js`](src/client/session-actions.js) | Archive confirmation adapter | Owns the active-work refusal, confirmation and stopActivity retry; `confirm`/`t` injected |
 | [`src/client/index.jsx`](src/client/index.jsx) | Slot registration, view state, rendering | No fetch and no document rules; writes go through the store, DSH actions arrive as props |
 | [`scripts/build-client.mjs`](scripts/build-client.mjs) | Bundle the Client half | Only `react` and `react/jsx-runtime` stay external |
@@ -111,13 +110,10 @@ the same constants.
 | `/state` | GET | — | `{ state, migrated }` |
 | `/prefs` | PUT | `{ prefs }` | `{ state }` |
 | `/tags` | POST | `{ sessionId, add? , remove? , set? }` | `{ sessionId, tags, dropped }` |
-| `/agents` | GET | — | `{ counts }` or `503 { code: "agents-failed" }` |
 
-`/agents` delegates to `src/host/agents.js`: it walks subagent
-`parentSessionId` links to their root and caches the result for five seconds.
-The panel polls it every 15 seconds and on window focus. A cache miss that
-cannot read the controller or the list is a 503, so the panel keeps the counts
-already on screen; a cache hit may still return the last successful counts.
+Subagent counts are derived in the Client (`buildAgentCounts`) from the
+`useSessions` list: the panel walks `parentId` links to the first non-subagent
+ancestor and counts `origin === 'subagent'` rows, so no Host route is involved.
 
 `dropped` counts additions refused by the 12-tag cap; the panel shows a limit
 notice when it is non-zero. A `PUT /prefs` merges the supplied fields into the
@@ -214,8 +210,8 @@ Before committing a change, answer these:
   `document.js` and the render branch; keep `viewOf` the only fallback.
 - Did a route change? Update `index.js`, the store method, and the Transport
   table in this file.
-- Did subagent counting change? It belongs in `src/host/agents.js`, not
-  `index.js`.
+- Did subagent counting change? It belongs in `src/client/derive.js`
+  (`buildAgentCounts`), not `index.js`.
 - Did the interface comments and this file move with the change?
 - When the Client changed, did you run `npm run build` before `npm test` and
   `pnpm check:client` before pushing?

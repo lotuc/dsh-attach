@@ -20,14 +20,14 @@
  * Host; the module singleton is what the panel uses.
  */
 import { emptyState, isLegacyState, isObject, normalizeState, setSessionTags } from '../shared/document.js';
-import { AGENTS_PATH, PREFS_PATH, STATE_PATH, TAGS_PATH } from '../shared/routes.js';
+import { PREFS_PATH, STATE_PATH, TAGS_PATH } from '../shared/routes.js';
 
 const SAVE_DEBOUNCE_MS = 400;
 
 /**
  * The panel's view of the organizer document. `state` is null until a load
  * succeeds; `writable` is false after a failed load until a complete read
- * recovers it, and `agents` is the latest root-session subagent count map.
+ * recovers it.
  *
  * @typedef {object} OrganizerSnapshot
  * @property {'idle'|'loading'|'ready'} status
@@ -35,7 +35,6 @@ const SAVE_DEBOUNCE_MS = 400;
  * @property {string|null} error
  * @property {'unreachable'|null} loadError
  * @property {boolean} writable
- * @property {Record<string, { total: number, running: number }>} agents
  */
 
 /**
@@ -54,7 +53,6 @@ const SAVE_DEBOUNCE_MS = 400;
  *   flushPrefs: () => Promise<void>,
  *   refreshTags: () => Promise<void>,
  *   changeTags: (sessionId: string, operation: object) => Promise<TagChangeResult>,
- *   refreshAgents: () => Promise<void>,
  * }}
  */
 export function createOrganizerStore({ fetchImpl = globalThis.fetch, debounceMs = SAVE_DEBOUNCE_MS } = {}) {
@@ -64,7 +62,6 @@ export function createOrganizerStore({ fetchImpl = globalThis.fetch, debounceMs 
     error: null,
     loadError: null,
     writable: false,
-    agents: {},
   };
   const listeners = new Set();
   let prefsTimer = null;
@@ -222,18 +219,6 @@ export function createOrganizerStore({ fetchImpl = globalThis.fetch, debounceMs 
     });
   }
 
-  /** Read root-session subagent counts; an unavailable route keeps the last map. */
-  async function refreshAgents() {
-    try {
-      const response = await fetchImpl(AGENTS_PATH, { cache: 'no-store' });
-      if (!response.ok) return;
-      const body = await response.json();
-      if (isObject(body) && isObject(body.counts)) update({ agents: body.counts });
-    } catch {
-      // A failed poll keeps the counts already on screen.
-    }
-  }
-
   return {
     subscribe(listener) {
       listeners.add(listener);
@@ -247,7 +232,6 @@ export function createOrganizerStore({ fetchImpl = globalThis.fetch, debounceMs 
     flushPrefs,
     refreshTags,
     changeTags,
-    refreshAgents,
   };
 }
 

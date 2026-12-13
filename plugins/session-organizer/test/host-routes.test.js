@@ -5,13 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import { apply } from '../index.js';
-import { AGENTS_PATH, PREFS_PATH, STATE_PATH, TAGS_PATH } from '../src/shared/routes.js';
-
-const CONTROLLER_ITEMS = [
-  { sessionId: 'root', running: false },
-  { sessionId: 'sub-1', origin: 'subagent', parentSessionId: 'root', running: true },
-  { sessionId: 'sub-2', origin: 'subagent', parentSessionId: 'sub-1', running: true },
-];
+import { PREFS_PATH, STATE_PATH, TAGS_PATH } from '../src/shared/routes.js';
 
 function useHome(t) {
   const home = mkdtempSync(join(tmpdir(), 'dsh-organizer-'));
@@ -21,12 +15,11 @@ function useHome(t) {
   return home;
 }
 
-function harness(controller = { async list() { return { items: CONTROLLER_ITEMS }; } }) {
+function harness() {
   const routes = new Map();
   const provided = new Map();
   const webCtx = {
     effect(fn) { fn(); return () => {}; },
-    get(name) { return name === 'sessionController' ? controller : undefined; },
     webServer: {
       register(route) {
         routes.set(route.path, route);
@@ -70,7 +63,7 @@ function call(routes, path, method, body) {
 test('every organizer route requires authentication', async (t) => {
   useHome(t);
   const { routes } = harness();
-  for (const path of [STATE_PATH, PREFS_PATH, TAGS_PATH, AGENTS_PATH]) {
+  for (const path of [STATE_PATH, PREFS_PATH, TAGS_PATH]) {
     assert.equal(routes.get(path)?.auth, 'required', `${path} must declare auth`);
   }
 });
@@ -259,18 +252,4 @@ test('a corrupt state file is backed up before starting empty', async (t) => {
   assert.ok(backup !== undefined, 'the corrupt file is preserved');
   assert.equal(readFileSync(join(home, 'session-organizer', backup), 'utf8'), '{not json');
   assert.equal(files.includes('state.json'), false);
-});
-
-test('agents reports counts and a controller failure is a 503', async (t) => {
-  useHome(t);
-  const good = harness();
-  const counts = await call(good.routes, AGENTS_PATH, 'GET');
-  assert.equal(counts.status, 200);
-  assert.deepEqual(counts.body, { counts: { root: { total: 2, running: 2 } } });
-
-  useHome(t);
-  const bad = harness({ async list() { throw new Error('offline'); } });
-  const failed = await call(bad.routes, AGENTS_PATH, 'GET');
-  assert.equal(failed.status, 503);
-  assert.equal(failed.body.code, 'agents-failed');
 });

@@ -8,4 +8,3 @@
 export const STATE_PATH = '/session-organizer/state';
 export const PREFS_PATH = '/session-organizer/prefs';
 export const TAGS_PATH = '/session-organizer/tags';
-export const AGENTS_PATH = '/session-organizer/agents';

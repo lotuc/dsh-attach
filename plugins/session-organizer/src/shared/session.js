@@ -1,9 +1,9 @@
 /**
  * Shared predicates for DSH session and workspace rows.
  *
- * The Host's subagent counter and the panel's list filter must agree on what
- * a subagent row is. The Host's parent-link walk lives with
- * `src/host/agents.js`; workspace identity is read directly by grouping.
+ * The panel's subagent counter and its list filter must agree on what a
+ * subagent row is. The parent-link walk lives in `src/client/derive.js`;
+ * workspace identity is read directly by grouping.
  */
 
 /**

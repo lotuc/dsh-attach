@@ -2,12 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { createOrganizerStore } from '../src/client/store.js';
-import { AGENTS_PATH, PREFS_PATH, STATE_PATH, TAGS_PATH } from '../src/shared/routes.js';
+import { PREFS_PATH, STATE_PATH, TAGS_PATH } from '../src/shared/routes.js';
 
 const STATE_URL = STATE_PATH;
 const PREFS_URL = PREFS_PATH;
 const TAGS_URL = TAGS_PATH;
-const AGENTS_URL = AGENTS_PATH;
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -161,34 +160,6 @@ test('refreshTags replaces tags without clobbering a local preference edit', asy
   const snapshot = store.getSnapshot();
   assert.equal(snapshot.state.prefs.groupBy, 'workspace');
   assert.deepEqual(snapshot.state.tags, { 'session-1': ['old', 'new'] });
-});
-
-test('refreshAgents publishes the root-session counts', async () => {
-  const fetchImpl = fakeFetch({
-    [AGENTS_URL]: () => json({ counts: { 'session-1': { total: 3, running: 2 } } }),
-  });
-  const store = createOrganizerStore({ fetchImpl, debounceMs: 0 });
-
-  await store.refreshAgents();
-  assert.deepEqual(store.getSnapshot().agents, { 'session-1': { total: 3, running: 2 } });
-});
-
-test('a failed agent poll keeps the previous counts', async () => {
-  let fail = false;
-  const fetchImpl = fakeFetch({
-    [AGENTS_URL]: () => (fail
-      ? json({}, 503)
-      : json({ counts: { 'session-1': { total: 3, running: 2 } } })),
-  });
-  const store = createOrganizerStore({ fetchImpl, debounceMs: 0 });
-
-  await store.refreshAgents();
-  const before = { 'session-1': { total: 3, running: 2 } };
-  assert.deepEqual(store.getSnapshot().agents, before);
-
-  fail = true;
-  await store.refreshAgents();
-  assert.deepEqual(store.getSnapshot().agents, before);
 });
 
 test('a 200 without state stays read-only', async () => {

@@ -51,6 +51,7 @@ function loadPanel(snapshot, { initialState = {}, activePanelId = null } = {}) {
   });
 
   const registrations = [];
+  const activities = [];
   /** Panel id currently selected in the fake layout store. */
   const layoutState = { activePanelId };
   const panelSelections = [];
@@ -64,6 +65,14 @@ function loadPanel(snapshot, { initialState = {}, activePanelId = null } = {}) {
       },
     },
     effect: fn => { fn(); },
+    inject: (_services, callback) => {
+      callback({
+        effect: fn => { fn(); },
+        sessionPanelActivities: {
+          register(activity) { activities.push(activity); return () => {}; },
+        },
+      });
+    },
     slots: {
       inject: (_name, callback) => { callback(); },
       register: (options, component) => { registrations.push({ options, component }); },
@@ -90,6 +99,8 @@ function loadPanel(snapshot, { initialState = {}, activePanelId = null } = {}) {
   assert.equal(typeof main.component, 'function');
   return {
     component: main.component,
+    activities,
+    registrations,
     listeners,
     layoutState,
     panelSelections,
@@ -152,7 +163,7 @@ function renderPanel(snapshot, { list, statuses, workspaces }, options = {}) {
 const NOW = Date.now();
 const DAY = 86_400_000;
 
-function fixture({ agents = {}, tags = {}, archived = [], pinned = [], extraOld = false } = {}) {
+function fixture({ tags = {}, archived = [], pinned = [], extraOld = false, subagents = [] } = {}) {
   const summary = {
     id: 'session-1',
     title: 'A named session',
@@ -171,11 +182,25 @@ function fixture({ agents = {}, tags = {}, archived = [], pinned = [], extraOld 
     byId['session-2'] = old;
     statuses.set('session-2', { running: false, completionUnread: false });
   }
+  for (const subagent of subagents) {
+    const row = {
+      ...summary,
+      id: subagent.id,
+      title: `A ${subagent.id}`,
+      displayTitle: `A ${subagent.id}`,
+      origin: 'subagent',
+      parentId: subagent.parentId,
+      running: subagent.running === true,
+      retainedBy: undefined,
+    };
+    ids.push(row.id);
+    byId[row.id] = row;
+    statuses.set(row.id, { running: false, completionUnread: false });
+  }
   return {
     list: { ids, byId },
     statuses,
     workspaces: { archivedSessionIds: archived, pinnedSessionIds: pinned, items: [] },
-    agents,
     tags,
   };
 }
@@ -186,7 +211,6 @@ const ready = (overrides = {}) => ({
   error: null,
   loadError: null,
   writable: true,
-  agents: {},
   ...overrides,
 });
 
@@ -201,6 +225,121 @@ test('the board renders one Session as a card', () => {
   assert.ok(hasClass(classes, 'so-card'));
   const { controls } = renderPanel(ready(), data);
   assert.ok(controls.some(node => node.props?.['aria-label'] === 'panel.tag'), 'board card offers tag editing');
+});
+
+test('the organizer registers a Tags session-panel activity', () => {
+  const { activities } = loadPanel(ready());
+  const tags = activities.find(activity => activity.id === 'session-organizer-tags');
+  assert.ok(tags !== undefined, 'no Tags activity registration');
+  assert.equal(tags.order, 260);
+  assert.equal(tags.title(), 'panel.tags');
+  assert.equal(typeof tags.observe, 'function');
+});
+
+test('the organizer registers sidebar trailing content for its panel id', () => {
+  const { registrations } = loadPanel(ready());
+  const trailing = registrations.find(entry => entry.options.name === 'sidebar.panellist.trailing');
+  assert.ok(trailing !== undefined, 'no trailing slot registration');
+  assert.equal(trailing.options.id, 'session-organizer');
+  assert.equal(trailing.options.order, 20);
+  assert.equal(trailing.options.locale, 'session-organizer');
+});
+
+test('the sidebar trailing badge counts tagged root Sessions only', () => {
+  const data = fixture({
+    tags: { 'session-1': ['Review'] },
+    subagents: [{ id: 'sub-1', parentId: 'session-1', running: false }],
+  });
+  const snapshot = ready({
+    state: {
+      version: 2,
+      tags: { 'session-1': ['Review'], 'sub-1': ['hidden'] },
+      prefs: { archived: false, groupBy: 'tag', collapsed: [], view: 'list' },
+      updatedAt: 1,
+    },
+  });
+  const { registrations } = loadPanel(snapshot);
+  const trailing = registrations.find(entry => entry.options.name === 'sidebar.panellist.trailing');
+  const props = {
+    wide: true,
+    active: false,
+    t: key => key,
+    useSessions: selector => selector(data.list),
+  };
+  const badge = trailing.component(props);
+  assert.equal(badge.type, 'span');
+  assert.equal(badge.props.className, 'so-trailingTags');
+  const [wideVisible, wideDescription] = badge.props.children;
+  assert.equal(wideVisible.props.className, 'so-trailingCount');
+  assert.equal(wideVisible.props['aria-hidden'], 'true');
+  assert.equal(wideVisible.props.children, '#1');
+  assert.equal(wideDescription.props.className, 'so-srOnly');
+  assert.equal(wideDescription.props.children, 'panel.taggedCount');
+
+  const narrow = trailing.component({ ...props, wide: false, active: true });
+  assert.equal(narrow.props.className, 'so-trailingTags active');
+  const [narrowVisible, narrowDescription] = narrow.props.children;
+  assert.equal(narrowVisible.props.className, 'so-trailingDot');
+  assert.equal(narrowVisible.props['aria-hidden'], 'true');
+  assert.equal(narrowVisible.props.children, undefined, 'the rail shows a dot, not a number');
+  assert.equal(narrowDescription.props.className, 'so-srOnly');
+  assert.equal(narrowDescription.props.children, 'panel.taggedCount');
+});
+
+test('the wide badge clamps large tagged counts and the rail stays a dot', () => {
+  const list = { ids: [], byId: {} };
+  const tags = {};
+  for (let index = 0; index < 120; index += 1) {
+    const id = `session-${index}`;
+    list.ids.push(id);
+    list.byId[id] = { id, title: id };
+    tags[id] = ['Review'];
+  }
+  const snapshot = ready({
+    state: {
+      version: 2,
+      tags,
+      prefs: { archived: false, groupBy: 'tag', collapsed: [], view: 'list' },
+      updatedAt: 1,
+    },
+  });
+  const { registrations } = loadPanel(snapshot);
+  const trailing = registrations.find(entry => entry.options.name === 'sidebar.panellist.trailing');
+  const props = {
+    active: false,
+    t: key => key,
+    useSessions: selector => selector(list),
+  };
+  const wide = trailing.component({ ...props, wide: true });
+  assert.equal(wide.props.children[0].props.children, '#99+');
+  assert.equal(wide.props.children[1].props.children, 'panel.taggedCount');
+  const narrow = trailing.component({ ...props, wide: false });
+  assert.equal(narrow.props.children[0].props.className, 'so-trailingDot');
+  assert.equal(narrow.props.children[0].props.children, undefined);
+});
+
+test('the sidebar panel icon defaults to a 16px square on the 16 grid', () => {
+  const { registrations } = loadPanel(ready());
+  const icon = registrations.find(entry => entry.options.name === 'sidebar.panellist');
+  assert.ok(icon !== undefined, 'no sidebar panellist registration');
+  const svg = icon.component({});
+  assert.equal(svg.type, 'svg');
+  assert.equal(svg.props.width, 16);
+  assert.equal(svg.props.height, 16);
+  assert.equal(svg.props.viewBox, '0 0 16 16');
+  assert.equal(svg.props['aria-hidden'], 'true');
+});
+
+test('the sidebar trailing badge renders nothing without tagged Sessions', () => {
+  const { registrations } = loadPanel(ready());
+  const trailing = registrations.find(entry => entry.options.name === 'sidebar.panellist.trailing');
+  const badge = trailing.component({
+    wide: true,
+    active: false,
+    t: key => key,
+    useSessions: selector => selector(fixture().list),
+  });
+  assert.equal(badge, null);
 });
 
 test('a read-only document blocks tag editing but keeps browsing', () => {
@@ -269,7 +408,13 @@ test('the tag-limit notice renders', () => {
 });
 
 test('the list view renders a tagged, agent-running row', () => {
-  const data = fixture({ tags: { 'session-1': ['Review'] }, agents: { 'session-1': { total: 2, running: 1 } } });
+  const data = fixture({
+    tags: { 'session-1': ['Review'] },
+    subagents: [
+      { id: 'sub-1', parentId: 'session-1', running: true },
+      { id: 'sub-2', parentId: 'sub-1', running: false },
+    ],
+  });
   const snapshot = ready({
     state: {
       version: 2,
@@ -277,7 +422,6 @@ test('the list view renders a tagged, agent-running row', () => {
       prefs: { archived: false, groupBy: 'tag', collapsed: [], view: 'list' },
       updatedAt: 1,
     },
-    agents: { 'session-1': { total: 2, running: 1 } },
   });
   const { classes } = renderPanel(snapshot, data);
   assert.ok(hasClass(classes, 'so-row'));

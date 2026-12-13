@@ -5,13 +5,21 @@
  * and compares, so a stale committed bundle is caught without rewriting it.
  */
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const id = 'dsh-session-organizer';
 const banner = `window.__ModuleLoader__.load({\n  id: ${JSON.stringify(id)},\n  factory: (require) => {\n    var module = { exports: {} };\n    var exports = module.exports;\n`;
-const footer = `\n    return module.exports;\n  },\n});\n`;
+/**
+ * The framework installs Client stylesheets from `meta().stylesheets` and can
+ * scope them per package. Inline the CSS at build time so the committed bundle
+ * carries no separate asset; the path is the source path, as DSH expects.
+ */
+const stylesheetPath = 'src/client/styles.css';
+const stylesheetMeta = `meta: () => ({ stylesheets: { ${JSON.stringify(stylesheetPath)}: { text: () => ${JSON.stringify(readFileSync(join(root, stylesheetPath), 'utf8'))} } } }),`;
+const footer = `\n    return module.exports;\n  },\n  ${stylesheetMeta}\n});\n`;
 const executable = process.env.ESBUILD ?? 'npx';
 
 /**

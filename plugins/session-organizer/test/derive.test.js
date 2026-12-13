@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  buildAgentCounts,
   buildAttention,
   buildBoard,
   buildRows,
   buildStream,
   buildTagCounts,
+  countTaggedRoots,
   dayBucket,
   displayPath,
   isVisibleSession,
@@ -15,6 +17,7 @@ import {
   runKind,
   selectSessions,
   sessionHint,
+  tagActivityItems,
   workspaceLabel,
   NO_WORKSPACE_SECTION,
   UNTAGGED_SECTION,
@@ -57,6 +60,51 @@ function baseInput(overrides = {}) {
 function rowsOf(sessions, overrides = {}) {
   return buildRows(baseInput({ sessions, ...overrides })).rows;
 }
+
+function listOf(...rows) {
+  return {
+    ids: rows.map(row => row.id),
+    byId: Object.fromEntries(rows.map(row => [row.id, row])),
+  };
+}
+
+test('buildAgentCounts groups nested and cold subagents under their root', () => {
+  const counts = buildAgentCounts(listOf(
+    { id: 'root', running: false },
+    { id: 'sub-1', origin: 'subagent', parentId: 'root', running: true },
+    { id: 'sub-2', origin: 'subagent', parentId: 'sub-1', running: true },
+    { id: 'sub-3', origin: 'subagent', parentId: 'sub-1', running: false },
+    { id: 'other-root', running: true },
+  ));
+  assert.deepEqual(counts, { root: { total: 3, running: 2 } });
+});
+
+test('buildAgentCounts stops at the first non-subagent ancestor', () => {
+  const counts = buildAgentCounts(listOf(
+    { id: 'root' },
+    { id: 'fork', parentId: 'root' },
+    { id: 'sub', origin: 'subagent', parentId: 'fork', running: true },
+  ));
+  assert.deepEqual(counts, { fork: { total: 1, running: 1 } });
+});
+
+test('buildAgentCounts ignores orphans, cycles and non-subagent rows', () => {
+  const counts = buildAgentCounts(listOf(
+    { id: 'root', running: false },
+    { id: 'orphan', origin: 'subagent', parentId: 'ghost', running: true },
+    { id: 'a', origin: 'subagent', parentId: 'b', running: true },
+    { id: 'b', origin: 'subagent', parentId: 'a', running: true },
+    { id: 'self', origin: 'subagent', parentId: 'self', running: true },
+    { id: 'plain', parentId: 'root', running: true },
+  ));
+  assert.deepEqual(counts, {});
+});
+
+test('buildAgentCounts tolerates an empty or missing list', () => {
+  assert.deepEqual(buildAgentCounts(undefined), {});
+  assert.deepEqual(buildAgentCounts({ ids: [], byId: {} }), {});
+  assert.deepEqual(buildAgentCounts({ ids: ['missing'], byId: {} }), {});
+});
 
 test('rowRunning counts the own turn and running subagents', () => {
   const idle = { status: undefined, session: { running: false }, agents: null };
@@ -255,6 +303,53 @@ test('selectSessions excludes blank and subagent rows', () => {
   };
   assert.deepEqual(selectSessions(list).map(row => row.id), ['main']);
   assert.deepEqual(selectSessions(undefined), []);
+});
+
+test('tagActivityItems returns one normalized inactive item per tag', () => {
+  assert.deepEqual(tagActivityItems(undefined), []);
+  assert.deepEqual(tagActivityItems([]), []);
+  assert.deepEqual(tagActivityItems(['Review', 'bug']), [
+    { id: 'Review', status: 'inactive', text: '#Review', time: null },
+    { id: 'bug', status: 'inactive', text: '#bug', time: null },
+  ]);
+  assert.deepEqual(tagActivityItems(['multi word']), [
+    { id: 'multi-word', status: 'inactive', text: '#multi-word', time: null },
+  ]);
+});
+
+test('tagActivityItems normalizes, trims and dedupes like the shared document', () => {
+  assert.deepEqual(tagActivityItems([' Review ', '#review', '', '   ', 'Bug']), [
+    { id: 'Review', status: 'inactive', text: '#Review', time: null },
+    { id: 'Bug', status: 'inactive', text: '#Bug', time: null },
+  ]);
+});
+
+test('countTaggedRoots counts root Sessions with at least one tag', () => {
+  const list = {
+    ids: ['tagged', 'multi', 'plain', 'blank', 'sub', 'missing'],
+    byId: {
+      tagged: { id: 'tagged' },
+      multi: { id: 'multi' },
+      plain: { id: 'plain' },
+      blank: { id: 'blank', blank: true },
+      sub: { id: 'sub', origin: 'subagent' },
+    },
+  };
+  const tags = {
+    tagged: ['Review'],
+    multi: ['a', 'b'],
+    plain: [],
+    blank: ['x'],
+    sub: ['x'],
+    missing: ['x'],
+  };
+  // Duplicate tags never count a Session twice; blank/subagent/missing rows never count.
+  assert.equal(countTaggedRoots(list, tags), 2);
+  assert.equal(countTaggedRoots(list, { tagged: ['Review', 'review'] }), 1);
+  assert.equal(countTaggedRoots(list, { tagged: ['  ', ''] }), 0);
+  assert.equal(countTaggedRoots(list, {}), 0);
+  assert.equal(countTaggedRoots(list, undefined), 0);
+  assert.equal(countTaggedRoots(undefined, tags), 0);
 });
 
 test('synthetic sections cannot collide with real tag or workspace keys', () => {

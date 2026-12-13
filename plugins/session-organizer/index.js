@@ -6,9 +6,6 @@
  * registry and the session log stay read-only, and a Workspace is just an
  * attribute the Client reads from DSH.
  *
- * It also mounts the read-only `/agents` route, which delegates subagent
- * counting to `src/host/agents.js`.
- *
  * Callers in this Host may inject `sessionOrganizerTags` and call
  * `change(sessionId, operation)`, `add(sessionId, tags)`,
  * `remove(sessionId, tags)`, `set(sessionId, tags)`, or `get(sessionId)`.
@@ -17,8 +14,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { createSubagentCounts } from './src/host/agents.js';
-import { AGENTS_PATH, PREFS_PATH, STATE_PATH, TAGS_PATH } from './src/shared/routes.js';
+import { PREFS_PATH, STATE_PATH, TAGS_PATH } from './src/shared/routes.js';
 import {
   emptyState,
   isLegacyState,
@@ -189,9 +185,6 @@ function sendJson(response, status, body) {
  */
 export function apply(ctx) {
   ctx.inject(['webServer'], (webCtx) => {
-    const agentCounts = createSubagentCounts({
-      getController: () => webCtx.get('sessionController') ?? webCtx.sessionController,
-    });
     webCtx.effect(() => webCtx.webServer.register({
       kind: 'exact',
       path: STATE_PATH,
@@ -242,24 +235,6 @@ export function apply(ctx) {
         }
       },
     }), 'dsh-session-organizer: prefs route');
-
-    webCtx.effect(() => webCtx.webServer.register({
-      kind: 'exact',
-      path: AGENTS_PATH,
-      auth: 'required',
-      handler: async (request, response) => {
-        if (request.method !== 'GET') {
-          sendJson(response, 405, { code: 'method-not-allowed', message: 'GET is required' });
-          return;
-        }
-        try {
-          sendJson(response, 200, await agentCounts.counts());
-        } catch (error) {
-          const status = typeof error?.statusCode === 'number' ? error.statusCode : 500;
-          sendJson(response, status, { code: 'agents-failed', message: error instanceof Error ? error.message : String(error) });
-        }
-      },
-    }), 'dsh-session-organizer: agents route');
 
     webCtx.effect(() => webCtx.webServer.register({
       kind: 'exact',

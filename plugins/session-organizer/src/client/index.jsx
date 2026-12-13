@@ -13,18 +13,20 @@ import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } 
 import { TIMELINE_GROUP, VIEW_OPTIONS, emptyState, tagKey, viewOf } from '../shared/document.js';
 import { archiveSessionWithConfirmation } from './session-actions.js';
 import { store } from './store.js';
-import STYLE from './styles.css';
 import {
+  buildAgentCounts,
   buildAttention,
   buildBoard,
   buildRows,
   buildStream,
   buildTagCounts,
+  countTaggedRoots,
   displayPath,
   selectSessions,
   rowState,
   runKind,
   sessionHint,
+  tagActivityItems,
 } from './derive.js';
 
 const PANEL_ID = 'session-organizer';
@@ -90,6 +92,7 @@ const en = {
   'panel.runningWork': 'running work',
   'panel.count': '{count}',
   'panel.hiddenArchived': '{count} archived hidden',
+  'panel.taggedCount': '{count} tagged sessions',
 };
 
 const zh = {
@@ -152,6 +155,7 @@ const zh = {
   'panel.runningWork': '运行中的工作',
   'panel.count': '{count}',
   'panel.hiddenArchived': '已隐藏 {count} 个归档会话',
+  'panel.taggedCount': '{count} 个带标签会话',
 };
 
 export const inject = ['slots', 'sessions', 'uiWorkspace', 'locale', 'layout', 'shortcuts'];
@@ -180,17 +184,60 @@ function relativeTime(timestamp, now) {
   return `${Math.round(months / 12)}y`;
 }
 
-/** @param {number} size @returns {import('react').ReactNode} */
-function PanelIcon({ size }) {
+/**
+ * Sidebar launcher glyph: three bars fading in weight plus three leading dots,
+ * drawn on the same 16×16 grid the sidebar asks for so no `size` is needed.
+ * @param {{ size?: number }} [props]
+ * @returns {import('react').ReactNode}
+ */
+function PanelIcon({ size = 16 }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 36 36" fill="none" aria-hidden="true">
-      <rect x="7" y="8" width="22" height="5" rx="2.5" fill="currentColor" opacity="0.35" />
-      <rect x="7" y="15.5" width="22" height="5" rx="2.5" fill="currentColor" opacity="0.65" />
-      <rect x="7" y="23" width="22" height="5" rx="2.5" fill="currentColor" />
-      <circle cx="3.5" cy="10.5" r="1.5" fill="currentColor" />
-      <circle cx="3.5" cy="18" r="1.5" fill="currentColor" />
-      <circle cx="3.5" cy="25.5" r="1.5" fill="currentColor" />
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <rect x="4.5" y="2.5" width="10" height="3" rx="1.5" fill="currentColor" opacity="0.35" />
+      <rect x="4.5" y="6.5" width="10" height="3" rx="1.5" fill="currentColor" opacity="0.65" />
+      <rect x="4.5" y="10.5" width="10" height="3" rx="1.5" fill="currentColor" />
+      <circle cx="1.75" cy="4" r="1.25" fill="currentColor" />
+      <circle cx="1.75" cy="8" r="1.25" fill="currentColor" />
+      <circle cx="1.75" cy="12" r="1.25" fill="currentColor" />
     </svg>
+  );
+}
+
+/**
+ * Visible text for the wide sidebar row. The collapsed rail is only a few
+ * pixels wide, so it shows `.so-trailingDot` instead and the sr-only text
+ * carries the real count either way.
+ * @param {number} count
+ * @returns {string}
+ */
+function taggedCountLabel(count) {
+  return `#${count > 99 ? '99+' : count}`;
+}
+
+/**
+ * Trailing count in the sidebar panel row: how many root Sessions carry tags.
+ * The visible count/dot is aria-hidden because the host row's `aria-describedby`
+ * points at the trailing content; the `.so-srOnly` text is the description the
+ * screen reader reads.
+ * @param {{ wide: boolean, active: boolean,
+ *   useSessions: (selector: (state: object) => any) => any,
+ *   t: (key: string, params?: object) => string }} props
+ */
+function PanelTrailing({ wide, active, useSessions, t }) {
+  const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+  const list = useSessions(state => state);
+  useEffect(() => {
+    if (store.getSnapshot().status === 'idle') void store.load();
+  }, []);
+  const count = countTaggedRoots(list, snapshot.state?.tags);
+  if (count === 0) return null;
+  return (
+    <span className={`so-trailingTags${active ? ' active' : ''}`}>
+      {wide
+        ? <span className="so-trailingCount" aria-hidden="true">{taggedCountLabel(count)}</span>
+        : <span className="so-trailingDot" aria-hidden="true" />}
+      <span className="so-srOnly">{t('panel.taggedCount', { count })}</span>
+    </span>
   );
 }
 
@@ -522,12 +569,9 @@ function SessionsPanel({
 
   useEffect(() => {
     if (store.getSnapshot().status === 'idle') void store.load();
-    void store.refreshAgents();
-    const timer = setInterval(() => { void store.refreshAgents(); }, 15_000);
-    const onFocus = () => { void store.refreshTags(); void store.refreshAgents(); };
+    const onFocus = () => { void store.refreshTags(); };
     window.addEventListener('focus', onFocus);
     return () => {
-      clearInterval(timer);
       window.removeEventListener('focus', onFocus);
     };
   }, []);
@@ -552,6 +596,9 @@ function SessionsPanel({
   }, [workspaceItems]);
 
   const sessions = useMemo(() => selectSessions(list), [list]);
+  // Subagent rows never reach the panel, so their counts are derived from the
+  // full list before `selectSessions` filters them out.
+  const agents = useMemo(() => buildAgentCounts(list), [list]);
 
   const state = snapshot.state ?? emptyState();
   const tags = state.tags;
@@ -573,9 +620,9 @@ function SessionsPanel({
     query,
     filterTag,
     statuses,
-    agents: snapshot.agents,
+    agents,
     now,
-  }), [sessions, archivedSet, pinnedSet, workspaceBySession, tags, showArchived, query, filterTag, statuses, snapshot.agents, now]);
+  }), [sessions, archivedSet, pinnedSet, workspaceBySession, tags, showArchived, query, filterTag, statuses, agents, now]);
 
   const tagCounts = useMemo(() => buildTagCounts({
     sessions, tags, archived: archivedSet, showArchived, filterTag,
@@ -752,7 +799,6 @@ function SessionsPanel({
   if (snapshot.status !== 'ready') {
     return (
       <div className="so-page">
-        <style>{STYLE}</style>
         <div className="so-empty">{t('panel.loading')}</div>
       </div>
     );
@@ -760,7 +806,6 @@ function SessionsPanel({
 
   return (
     <div className="so-page">
-      <style>{STYLE}</style>
       <header className="so-head">
         <div className="so-headRow">
           <h1 className="so-title">{t('panel.title')}</h1>
@@ -946,6 +991,40 @@ export function apply(ctx) {
   const t = ctx.locale.bind(NS);
   ctx.effect(() => ctx.locale.register(NS, { en, zh }), 'dsh-session-organizer: dictionaries');
 
+  /** Load tags on first use; `load` leaves `idle` synchronously, so this is idempotent. */
+  const ensureLoaded = () => {
+    if (store.getSnapshot().status === 'idle') void store.load();
+  };
+
+  // Session panel "Tags" activity: the Session's tags as settled items. The
+  // item list is cached per tag-array identity so an unrelated store
+  // notification does not hand the panel a new array.
+  ctx.inject(['sessionPanelActivities'], (scope) => {
+    scope.effect(() => scope.sessionPanelActivities.register({
+      id: 'session-organizer-tags',
+      // After subagents (200), sidechat (220), and shared tasks (250).
+      order: 260,
+      title: () => t('panel.tags'),
+      observe: (sessionId) => {
+        ensureLoaded();
+        const key = String(sessionId);
+        let cachedTags;
+        let cached = [];
+        return {
+          getSnapshot: () => {
+            const tags = store.getSnapshot().state?.tags?.[key];
+            if (tags !== cachedTags) {
+              cachedTags = tags;
+              cached = tagActivityItems(tags);
+            }
+            return cached;
+          },
+          subscribe: (listener) => store.subscribe(listener),
+        };
+      },
+    }), 'dsh-session-organizer: session panel tags');
+  });
+
   ctx.slots.inject('main', () => ctx.slots.register({
     name: 'main',
     key: PANEL_ID,
@@ -1021,4 +1100,11 @@ export function apply(ctx) {
     label: () => t('panel.label'),
     locale: NS,
   }, PanelIcon));
+
+  ctx.slots.inject('sidebar.panellist.trailing', () => ctx.slots.register({
+    name: 'sidebar.panellist.trailing',
+    id: PANEL_ID,
+    order: 20,
+    locale: NS,
+  }, PanelTrailing));
 }

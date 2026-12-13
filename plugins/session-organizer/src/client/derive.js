@@ -15,6 +15,7 @@ import {
   TODAY_BUCKET,
   WORKSPACE_GROUP,
   daySectionKey,
+  normalizeTag,
   tagKey,
 } from '../shared/document.js';
 import { isSubagentSession } from '../shared/session.js';
@@ -156,6 +157,101 @@ export function selectSessions(list) {
     output.push(summary);
   }
   return output;
+}
+
+/**
+ * The Session panel's Tags activity item for each tag on one Session.
+ *
+ * The store already holds normalized tags, so this re-applies the shared
+ * normalization for callers that pass raw values and to keep the item id
+ * stable across case variants: two tags that share a `tagKey` become one item.
+ * Tags are settled (`inactive`) work, so the panel lists them as history.
+ * @param {readonly string[] | null | undefined} tags
+ * @returns {Array<{ id: string, status: 'inactive', text: string, time: null }>}
+ */
+export function tagActivityItems(tags) {
+  const items = [];
+  const seen = new Set();
+  for (const raw of Array.isArray(tags) ? tags : []) {
+    const tag = normalizeTag(raw);
+    if (tag === '') continue;
+    const key = tagKey(tag);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    items.push({ id: tag, status: 'inactive', text: `#${tag}`, time: null });
+  }
+  return items;
+}
+
+/**
+ * How many root Sessions the panel lists carry at least one tag. The sidebar
+ * badge and the panel agree on the Session set because both start from
+ * `selectSessions`; blank, subagent and missing rows never count.
+ * @param {{ ids: string[], byId: Record<string, object> } | null | undefined} list
+ * @param {Record<string, string[]> | null | undefined} tags
+ * @returns {number}
+ */
+export function countTaggedRoots(list, tags) {
+  const bySession = tags ?? {};
+  let count = 0;
+  for (const summary of selectSessions(list)) {
+    const rowTags = bySession[summary.id];
+    if (!Array.isArray(rowTags)) continue;
+    if (rowTags.some(tag => normalizeTag(tag) !== '')) count += 1;
+  }
+  return count;
+}
+
+/**
+ * Root-session subagent counts from the Client's full session list.
+ *
+ * The panel only lists root Sessions, so each root's `{ total, running }` is
+ * derived here: every `origin === 'subagent'` row is counted under the first
+ * non-subagent ancestor found by walking `parentId`. A fork keeps its parent
+ * link but is not a subagent, so its own subagents count under the fork. Rows
+ * whose parent is missing, and cycles, cannot be attributed to a root and are
+ * ignored.
+ * @param {{ ids?: string[], byId?: Record<string, object> } | null | undefined} list
+ * @returns {Record<string, { total: number, running: number }>}
+ */
+export function buildAgentCounts(list) {
+  const ids = Array.isArray(list?.ids) ? list.ids : [];
+  const byId = list?.byId ?? {};
+  const summaries = new Map();
+  const rows = [];
+  for (const id of ids) {
+    const summary = byId[id];
+    if (summary === null || typeof summary !== 'object') continue;
+    summaries.set(id, summary);
+    rows.push(summary);
+  }
+  const rootOf = (sessionId) => {
+    let current = summaries.get(sessionId);
+    const seen = new Set();
+    while (current !== undefined && isSubagentSession(current)) {
+      const currentId = typeof current.id === 'string' ? current.id : '';
+      if (currentId === '' || seen.has(currentId)) return null;
+      seen.add(currentId);
+      const parentId = typeof current.parentId === 'string' && current.parentId !== ''
+        ? current.parentId
+        : null;
+      current = parentId === null ? undefined : summaries.get(parentId);
+    }
+    return typeof current?.id === 'string' ? current.id : null;
+  };
+  const counts = {};
+  for (const summary of rows) {
+    if (!isSubagentSession(summary)) continue;
+    const id = typeof summary.id === 'string' ? summary.id : '';
+    if (id === '') continue;
+    const root = rootOf(id);
+    if (root === null) continue;
+    const entry = counts[root] ?? { total: 0, running: 0 };
+    entry.total += 1;
+    if (summary.running === true) entry.running += 1;
+    counts[root] = entry;
+  }
+  return counts;
 }
 
 /**
