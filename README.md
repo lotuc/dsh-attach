@@ -21,10 +21,13 @@ the token and the listener never leave the remote host.
 
 ## Quick start
 
-Requirements: DSH Desktop or Web installed, the same OS user, and Node.js
-`^22.19.0 || >=24.0.0`. The client starts the macOS/Windows desktop app, or
-`dsh web` for a CLI-only install, when no attach endpoint is present. With
-`--ssh` the remote Host must already be running.
+Requirements: DSH Desktop or Web **0.3.0-rc.1 or newer**, the same OS user, and
+Node.js `^22.19.0 || >=24.0.0`. `dsh-attach` and `session-organizer` both declare
+`engines.dsh: ^0.3.0-rc.1`, which DSH enforces when loading the profile: an
+older Host is refused instead of running without the 0.3 services. The client
+starts the macOS/Windows desktop app, or `dsh web` for a CLI-only install, when
+no attach endpoint is present. With `--ssh` the remote Host must already be
+running.
 
 ```sh
 dsh plugin --profile desktop add ./dsh-attach
@@ -84,13 +87,45 @@ Sessions is changed explicitly with `/model default` in the TUI. Sessions starte
 Multica runs can be filtered and grouped in All sessions. See
 [Usage](docs/usage.md#multica-integration) for details.
 
+### Which Claude integration?
+
+Four surfaces touch Claude Code. Pick by the seam you need:
+
+| Surface | Direction | Choose when |
+|---|---|---|
+| `dsh-attach-claude` | Claude Code CLI shim: an orchestrator that spawns `claude` drives a live DSH Session | You have a Claude-compatible orchestrator and want DSH as its runtime. This is the only surface at that seam. |
+| `@deepseek-ai/dsh-hooks-claude-code` | Replays Claude Code `hooks.json` on DSH seams, inside DSH | You want Claude-style hook behavior inside DSH, not a CLI. |
+| Connectors import (DSH UI) | Copies MCP server definitions from `~/.claude.json` | You want your existing Claude MCP servers in DSH. |
+| `@deepseek-ai/dsh-subagent-claude-code` | Reverse direction: runs Claude Code as a DSH subagent | You want Claude Code doing the work under DSH orchestration. |
+
+Known `dsh-attach-claude` adapter gaps: `--mcp-config`, `--session-id`,
+`--max-turns`, and `--agents` are accepted but ignored, so per-run MCP servers
+must be configured in the DSH profile.
+
 ### Agent Client Protocol (ACP)
 
-`dsh-attach --acp` (or the standalone `dsh-attach-acp`) serves
-[Agent Client Protocol](https://agentclientprotocol.com) v1 over
-newline-delimited JSON-RPC 2.0 on stdin/stdout. An ACP-compatible editor such as
-Zed, JetBrains, Neovim, or Emacs can then open, resume, list, prompt, and cancel
-live local or remote DSH Sessions.
+`dsh-attach --acp` (or `dsh-attach-acp`, the same adapter packaged as its own
+executable) serves [Agent Client Protocol](https://agentclientprotocol.com) v1
+over newline-delimited JSON-RPC 2.0 on stdin/stdout. An ACP-compatible editor
+such as Zed, JetBrains, Neovim, or Emacs can then open, resume, list, prompt,
+and cancel live local or remote DSH Sessions.
+
+It is the *attached* ACP surface. `dsh --profile acp` is DSH's *standalone*
+ACP profile, which boots its own Host process instead of joining the running
+one. Both use `$DSH_HOME/sessions` storage, but only attached ACP shares
+liveness with the Web UI:
+
+| | `dsh-attach --acp` (attached) | `dsh --profile acp` (standalone) |
+|---|---|---|
+| Host | Drives a Session in the already-running Host | Boots its own Host process |
+| Keeps | Live frames, `session/load` replay, modes and commands, `allow_always`, remote SSH | Client-supplied MCP servers, model and reasoning effort, `session/close`, automation |
+| Cannot | accept client-supplied `mcpServers` | attach to the live Host |
+| Choose when | the editor and the Web UI must see the same Sessions | the editor should own an agent with no DSH app running |
+
+Concurrent co-driving is not turn-correlated: attach clients can follow and
+prompt the same Session, but their turns are not coordinated. A standalone Host
+writes the JSONL store itself, and the store's cross-process lock prevents it
+from resuming a Session that Desktop is actively writing.
 
 ```sh
 dsh-attach --acp

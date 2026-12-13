@@ -191,6 +191,11 @@ attach, subagent control, goal/plan, completion, history paging, render/cache,
 sanitization, Herdr, jobs, clipboard, platform helpers, reconnect, and
 version consistency.
 
+`test/acp-attached.test.mjs` pins attached ACP end to end with real
+`AttachClient`s: the same live Session is followed by ACP and another client,
+an ACP prompt reaches the Host controller, and `session/load` replays durable
+history.
+
 Coverage gates: 70% lines, 65% branches/functions.
 
 ## Local command surface
@@ -260,15 +265,26 @@ Steps:
 
 ## Host compatibility
 
-| Host | Behavior |
+`dsh-attach` and `session-organizer` both declare
+`engines.dsh: ^0.3.0-rc.1`; the supported target is DSH 0.3.0-rc.1 and newer.
+The bridge reads the 0.3 service shapes directly:
+
+| Need | DSH 0.3 API |
 |---|---|
-| 0.8.0+ | Pending interaction replay/broadcast. |
-| Newer | `session.status` fields (`pending`, `lastTurn`, `unread`) and `session.markRead`; older Hosts degrade to running/idle. |
-| 0.10.0+ | Host commands and subagent history (recommended). |
-| 0.11.7+ | Lightweight `subagent.summary`. |
-| 0.13.0+ | Active subagent IDs for peek. |
-| Newer | Subagent control capabilities. |
-| Any | Missing workspace/preset/catalog services fall back or hide actions. |
+| Model catalog | `ctx.modelController.catalog()` (`sessionController.modelCatalog` is gone) |
+| Subagent tree | `subagents.listDescendants` (no `listChildren`) |
+| Durable history | `sessionController.events` |
+| Unread/pending state | the native `sessionStatus` service through `follow` and `mark` |
+
+The session-organizer client likewise drops the Host `/agents` route: it
+derives subagent counts from the session list (`buildAgentCounts` in
+`derive.js`), registers a "Tags" activity in DSH's Session panel, and puts the
+tagged-session count in the sidebar panel row through
+`sidebar.panellist.trailing`.
+
+Pre-0.3 fallbacks are removed, and the declared range is enforced rather than
+probed: an older DSH refuses to load the packages instead of running with
+missing features.
 
 ## License
 

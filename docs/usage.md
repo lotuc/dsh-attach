@@ -277,11 +277,17 @@ Environment overrides target a Host without adding non-Claude flags:
 `--version` prints `2.1.0 (dsh-attach-claude <dsh-attach version>)` so a
 Claude health check can probe the adapter without starting a Host.
 
+`--mcp-config`, `--session-id`, `--max-turns`, and `--agents` are accepted but
+ignored. The adapter maps the flags it can; per-run MCP servers must be
+configured in the DSH profile. For the other Claude seams (the hooks bridge,
+the `~/.claude.json` connector import, and Claude Code as a DSH subagent), see
+[Which Claude integration?](../README.md#which-claude-integration).
+
 ## Agent Client Protocol (ACP)
 
 `dsh-attach --acp` serves [Agent Client Protocol](https://agentclientprotocol.com)
 v1 as newline-delimited JSON-RPC 2.0 on stdin/stdout. `dsh-attach-acp` is the
-same adapter as a standalone executable, with `DSH_ATTACH_*` environment
+same adapter packaged as its own executable, with `DSH_ATTACH_*` environment
 overrides. An ACP-compatible editor (Zed, JetBrains, Neovim, Emacs, or any
 generic ACP client) can list, create, load, resume, prompt, and cancel live
 local or remote DSH Sessions.
@@ -296,6 +302,29 @@ dsh-attach-acp --permission workspace-write --allow-dir ~/shared
 stdout carries only protocol frames. Diagnostics go to stderr and the lifecycle
 log (`--log <file|off>`, default `$DSH_HOME/dsh-attach/client.log`); prompt text
 and tokens are never logged.
+
+### Attached and standalone
+
+`dsh-attach --acp` is *attached* ACP: it speaks ACP to the editor while driving
+a Session in the already-running Host, so the editor gets the Host's live
+frames, `session/load` replay, modes and commands, `allow_always` rules, and
+remote SSH, and client-supplied `mcpServers` are ignored.
+
+`dsh --profile acp` is DSH's *standalone* ACP profile: it boots its own Host
+process, so the editor supplies MCP servers, model and reasoning effort, gets
+`session/close` and automation, but cannot attach to the live Host. The two
+share `$DSH_HOME/sessions` storage, not liveness: the standalone Host owns its
+own JSONL store, and the store's cross-process lock prevents resuming a Session
+that Desktop is actively writing.
+
+| | Attached (`dsh-attach --acp`) | Standalone (`dsh --profile acp`) |
+|---|---|---|
+| Host | The running Host | A Host this process boots |
+| MCP servers | DSH profile only; client `mcpServers` are ignored | Client-supplied |
+| Choose when | The editor must see the user's live Sessions | No DSH app is running, or automation owns the agent |
+
+Attached ACP can co-drive one Session with the TUI or other attach clients, but
+concurrent co-driving is not turn-correlated.
 
 ### Zed
 
@@ -378,10 +407,10 @@ Execution stays on the DSH Host: the adapter implements no client-side `fs` or
 `session/load`, or `session/resume` are ignored with a warning because DSH uses
 the MCP servers configured in its own Host profile.
 
-Standalone environment overrides are read only when the corresponding flag is
-absent: `DSH_ATTACH_REMOTE`, `DSH_ATTACH_SSH`, `DSH_ATTACH_PROFILE`,
-`DSH_ATTACH_CACHE_ROOT`, `DSH_ATTACH_PERMISSION`, `DSH_ATTACH_MODEL`,
-`DSH_ATTACH_ALLOW_DIRS` (path-delimiter separated), and
+For `dsh-attach-acp`, environment overrides are read only when the
+corresponding flag is absent: `DSH_ATTACH_REMOTE`, `DSH_ATTACH_SSH`,
+`DSH_ATTACH_PROFILE`, `DSH_ATTACH_CACHE_ROOT`, `DSH_ATTACH_PERMISSION`,
+`DSH_ATTACH_MODEL`, `DSH_ATTACH_ALLOW_DIRS` (path-delimiter separated), and
 `DSH_ATTACH_WAIT_SUBAGENTS` (`1`/`0`).
 
 ## Remote SSH
@@ -648,6 +677,13 @@ not queue, interrupt, or enter the conversation; there are no tools. The
 answer streams into the overlay and stays out of session history. If a model
 emits tool-call markup anyway, it is stripped; if the model tried to use a
 tool, the card tells you to press `f` for a tool-enabled fork.
+
+`/btw` is deliberately ephemeral: it writes no session log event and reuses the
+prompt-cache prefix, which is what keeps it cheap. DSH 0.3's native
+`sidechat.fork` is a different feature: it creates a durable side conversation
+(`origin: 'side'`). It is contract-only in 0.3.0-rc.1, so the TUI keeps `/btw`
+and the bridge advertises a `sidechat` capability only when the Host exposes
+`sidechat.fork`. The TUI has no `/side` command.
 
 A later side question replays the last 20 completed asides, so follow-ups work;
 `x` clears them. Bare `/btw` reopens the latest. `Esc` cancels a pending

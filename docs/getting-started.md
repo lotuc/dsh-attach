@@ -2,7 +2,8 @@
 
 ## Requirements
 
-- DSH Desktop or Web with `sessionController`; the client can start it.
+- DSH Desktop or Web **0.3.0-rc.1 or newer** with `sessionController`; the
+  client can start it.
 - Same OS user as the Host.
 - Node.js `^22.19.0 || >=24.0.0` for the client.
 - Unix socket on Linux/macOS; named pipe on Windows. Windows TUI needs a
@@ -254,6 +255,11 @@ dsh-attach --ssh build-box --models
 1. Install the new package into the same profile.
 2. Trigger a DSH profile recomposition or restart DSH.
 3. Restart running `dsh-attach` clients.
+
+This release targets DSH 0.3.0-rc.1 and newer. `dsh-attach` and
+`session-organizer` both declare `engines.dsh: ^0.3.0-rc.1`, so upgrade DSH
+first: a profile on an older DSH refuses the packages instead of running with
+the pre-0.3 fallbacks.
 
 Protocol mismatches are rejected with an explicit error. Keep the client symlink
 if the profile path is unchanged.
