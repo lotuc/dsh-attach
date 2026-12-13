@@ -410,6 +410,17 @@ export function createHostFixture() {
 
   const services = {
     agents: { get: (sessionId) => liveAgents.get(String(sessionId)) },
+    modelController: {
+      async catalog() {
+        calls.push(['model.catalog']);
+        return {
+          default: { provider: 'p', model: 'm' },
+          routableProviders: ['p'],
+          groups: [{ id: 'p', name: 'P', models: [{ id: 'm', name: 'M' }] }],
+          failures: [],
+        };
+      },
+    },
     llm: {
       async resolveCallConfig(selection) {
         calls.push(['llm.resolveCallConfig', selection]);

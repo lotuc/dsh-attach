@@ -5,7 +5,7 @@ import test from 'node:test';
 import { expectRouteError, withAttachHost } from './helpers/attach-host.mjs';
 
 test('session lifecycle routes round-trip through the socket', async () => {
-  await withAttachHost(async ({ client, calls, services }) => {
+  await withAttachHost(async ({ client, calls, ctx, services }) => {
     const list = await client.request('session.list');
     assert.equal(list.items.length, 2);
     assert.deepEqual(list.items[0], {
@@ -145,6 +145,21 @@ test('session lifecycle routes round-trip through the socket', async () => {
     const catalog = await client.request('model.catalog');
     assert.equal(catalog.groups[0].models[0].id, 'm');
     assert.deepEqual(catalog.capabilities, { sessionOnly: true, defaultWritable: true });
+    assert.equal(calls.some(call => call[0] === 'model.catalog'), true);
+    assert.equal(calls.some(call => call[0] === 'session.modelCatalog'), false);
+
+    // A pre-0.3 Host exposes the catalog on the Session controller instead.
+    const modelController = services.modelController;
+    const controllerModelCatalog = ctx.sessionController.modelCatalog;
+    delete services.modelController;
+    const fallbackCatalog = await client.request('model.catalog');
+    assert.equal(fallbackCatalog.groups[0].models[0].id, 'm');
+    assert.equal(calls.at(-1)[0], 'session.modelCatalog');
+
+    delete ctx.sessionController.modelCatalog;
+    await expectRouteError(client.request('model.catalog'), 'model/catalog-unavailable');
+    services.modelController = modelController;
+    ctx.sessionController.modelCatalog = controllerModelCatalog;
 
     const configEditor = services.configEditor;
     delete services.configEditor;
@@ -586,4 +601,32 @@ test('session.list marks pending unavailable when the Web owns both kinds', asyn
     assert.equal(list.items[0].pendingKnown, false);
     assert.equal(list.items[0].pendingComplete, false);
   }, { config: { approvals: 'web', questions: 'web' } });
+});
+
+test('subagent routes work on a Host that only exposes listDescendants', async () => {
+  await withAttachHost(async ({ client, services, state }) => {
+    state.sessionItems.push({
+      sessionId: 'child-1',
+      parentSessionId: 's1',
+      origin: 'subagent',
+      running: true,
+      projections: { values: { title: 'Long task prompt' } },
+    });
+    // DSH 0.3 keeps descendant discovery only; the direct-child catalog is gone.
+    delete services.subagents.listChildren;
+
+    const summary = await client.request('subagent.summary', { sessionId: 's1' });
+    assert.equal(summary.supported, true);
+    assert.equal(summary.total, 2);
+    assert.deepEqual(summary.active, [
+      { id: 'child-1', parentSessionId: 's1', title: 'Long task prompt', label: 'Reviewer' },
+    ]);
+
+    const children = await client.request('subagent.children', { sessionId: 's1' });
+    assert.equal(children.supported, true);
+    assert.equal(children.directOnly, false);
+    assert.deepEqual(children.items.map((item) => item.id), ['child-1']);
+    assert.equal(children.items[0].label, 'Reviewer');
+    assert.equal(children.items[0].parentActive, true);
+  });
 });

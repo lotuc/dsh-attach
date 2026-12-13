@@ -60,7 +60,8 @@
     "@deepseek-ai/schemastery": ">=3.18.0 <4"
   },
   "engines": {
-    "node": "^22.19.0 || >=24.0.0"
+    "node": "^22.19.0 || >=24.0.0",
+    "dsh": "^0.3.0-rc.1"
   },
   "license": "MIT",
   "scripts": {
