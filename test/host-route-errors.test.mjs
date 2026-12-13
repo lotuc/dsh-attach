@@ -160,10 +160,10 @@ test('subagent catalog routes summarize, list and degrade', async () => {
     assert.deepEqual(summary.active, [
       { id: 'child-1', parentSessionId: 's1', title: 'Long task prompt', label: 'Reviewer' },
     ]);
-    const catalogCalls = calls.filter((call) => call[0] === 'subagents.listChildren').length;
+    const catalogCalls = calls.filter((call) => call[0] === 'subagents.listDescendants').length;
     const cached = await client.request('subagent.summary', { sessionId: 's1' });
     assert.equal(cached.active[0].label, 'Reviewer');
-    assert.equal(calls.filter((call) => call[0] === 'subagents.listChildren').length, catalogCalls);
+    assert.equal(calls.filter((call) => call[0] === 'subagents.listDescendants').length, catalogCalls);
 
     state.sessionItems.push({
       sessionId: 'child-3',
@@ -172,16 +172,18 @@ test('subagent catalog routes summarize, list and degrade', async () => {
       running: true,
       projections: { values: { title: 'Third child' } },
     });
-    const listChildren = services.subagents.listChildren;
-    services.subagents.listChildren = async () => {
+    const listDescendants = services.subagents.listDescendants;
+    services.subagents.listDescendants = async () => {
       throw new Error('catalog unavailable');
     };
     const failedLabel = await client.request('subagent.summary', { sessionId: 's1' });
     assert.equal(failedLabel.active.find((item) => item.id === 'child-3').label, undefined);
-    services.subagents.listChildren = async () => [{ id: 'child-3', label: 'Late label' }];
+    services.subagents.listDescendants = async () => [
+      { kind: 'child', id: 'child-3', parentId: 's1', depth: 1, label: 'Late label' },
+    ];
     const retried = await client.request('subagent.summary', { sessionId: 's1' });
     assert.equal(retried.active.find((item) => item.id === 'child-3').label, 'Late label');
-    services.subagents.listChildren = listChildren;
+    services.subagents.listDescendants = listDescendants;
 
     await expectRouteError(client.request('subagent.children', {}), 'attach/bad-request', /sessionId is required/u);
     const children = await client.request('subagent.children', { sessionId: 's1' });
@@ -200,25 +202,7 @@ test('subagent catalog routes summarize, list and degrade', async () => {
     services.subagents = runtime;
 
     services.subagents = {
-      async listChildren() {
-        return Array.from({ length: 3 }, (_, index) => ({
-          id: `direct-${index}`,
-          mode: 'continuable',
-          label: `Direct ${index}`,
-        }));
-      },
-    };
-    const direct = await client.request('subagent.children', { sessionId: 's1' });
-    assert.equal(direct.supported, true);
-    assert.equal(direct.directOnly, true);
-    assert.equal(direct.items.length, 3);
-    assert.deepEqual(direct.control, { continue: false, interrupt: false });
-    assert.equal(direct.items[0].parentId, 's1');
-    assert.equal(direct.items[0].activity, 'inactive');
-    assert.equal(direct.items[0].canContinue, false);
-
-    services.subagents = {
-      async listChildren() {
+      async listDescendants() {
         throw new Error('catalog failed');
       },
     };

@@ -6,6 +6,13 @@
  * `AttachClient` connected to it. Tests drive the routes exactly as the TUI
  * does, then mutate `fixture.services`/controller methods to aim at optional
  * capabilities and failure branches.
+ *
+ * This is the default fixture and it models DSH 0.3 service shapes only:
+ * `modelController.catalog`, `subagents.listDescendants`,
+ * `sessionController.events`, and `sessionStatus.follow`/`mark`. The pre-0.3
+ * shims (`sessionController.modelCatalog`, `subagents.listChildren`,
+ * `sessionController.page`) are intentionally absent; `test/host-contract.test.mjs`
+ * pins that absence so Host code cannot quietly regress.
  */
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -128,10 +135,6 @@ function defaultSubagentRows() {
   ];
 }
 
-function defaultDirectChildren() {
-  return [{ id: 'child-1', mode: 'continuable', label: 'Reviewer', createdAt: 1 }];
-}
-
 /**
  * Build the fake Host context.
  *
@@ -166,7 +169,6 @@ export function createHostFixture() {
     resolveAgentResult: undefined,
     skills: defaultSkills(),
     subagentRows: defaultSubagentRows(),
-    directChildren: defaultDirectChildren(),
     jobs: new Map([
       ['bash-a', { id: 'bash-a', kind: 'bash', label: 'build', status: 'running', output: { total: 2, earliest: 0 } }],
     ]),
@@ -247,15 +249,6 @@ export function createHostFixture() {
       calls.push(['session.fork', request]);
       return { sessionId: 'fork-1' };
     },
-    async modelCatalog() {
-      calls.push(['session.modelCatalog']);
-      return {
-        default: { provider: 'p', model: 'm' },
-        routableProviders: ['p'],
-        groups: [{ id: 'p', name: 'P', models: [{ id: 'm', name: 'M' }] }],
-        failures: [],
-      };
-    },
     async selectModel(request) {
       calls.push(['session.selectModel', request]);
       return { selected: { provider: request.provider, model: request.model } };
@@ -290,10 +283,6 @@ export function createHostFixture() {
     async listDescendants(rootId) {
       calls.push(['subagents.listDescendants', rootId]);
       return state.subagentRows;
-    },
-    async listChildren(rootId) {
-      calls.push(['subagents.listChildren', rootId]);
-      return state.directChildren;
     },
     async prompt(request) {
       calls.push(['subagents.prompt', request]);
@@ -408,6 +397,62 @@ export function createHostFixture() {
     },
   };
 
+  // Host-owned reading state (DSH 0.3 `sessionStatus`): a baseline plus
+  // whole-record changes, and an `emitTurn` hook tests use to end a turn.
+  const readStates = new Map();
+  const readWatchers = new Set();
+  const publishRead = (record) => {
+    readStates.set(record.sessionId, record);
+    for (const watcher of readWatchers) watcher({ type: 'changed', state: record });
+  };
+  const sessionStatus = {
+    async mark(sessionId, action) {
+      calls.push(['sessionStatus.mark', sessionId, action]);
+      const previous = readStates.get(sessionId)
+        ?? { completedTurn: 0, failed: false, readTurn: 0, manualUnread: false };
+      const next = { sessionId, ...previous };
+      if (action?.type === 'unread') next.manualUnread = true;
+      else {
+        next.manualUnread = action?.type === 'acknowledge' ? previous.manualUnread : false;
+        if (action?.type === 'read') {
+          next.readTurn = Math.max(previous.readTurn, Math.min(action.throughTurn, previous.completedTurn));
+        }
+      }
+      publishRead(next);
+    },
+    async *follow(signal) {
+      yield { type: 'baseline', items: [...readStates.values()].map((record) => ({ ...record })) };
+      const queue = [];
+      let wake;
+      const watcher = (frame) => {
+        queue.push(frame);
+        wake?.();
+        wake = undefined;
+      };
+      const onAbort = () => {
+        wake?.();
+        wake = undefined;
+      };
+      readWatchers.add(watcher);
+      signal.addEventListener('abort', onAbort, { once: true });
+      try {
+        while (!signal.aborted) {
+          if (queue.length === 0) await new Promise((resolve) => { wake = resolve; });
+          while (queue.length > 0) yield queue.shift();
+        }
+      } finally {
+        readWatchers.delete(watcher);
+        signal.removeEventListener('abort', onAbort);
+      }
+    },
+    /** Complete one turn as the Host would, publishing a changed record. */
+    emitTurn(sessionId, turn, failed = false) {
+      const previous = readStates.get(sessionId)
+        ?? { completedTurn: 0, failed: false, readTurn: 0, manualUnread: false };
+      publishRead({ sessionId, ...previous, completedTurn: turn, failed });
+    },
+  };
+
   const services = {
     agents: { get: (sessionId) => liveAgents.get(String(sessionId)) },
     modelController: {
@@ -443,6 +488,7 @@ export function createHostFixture() {
     jobs,
     typertGateway,
     userQuestions,
+    sessionStatus,
   };
 
   const workingDirectory = {

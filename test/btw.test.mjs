@@ -30,6 +30,22 @@ function routeContext(stream, overrides = {}) {
   };
 }
 
+function projectionsContext(projections, defaults) {
+  return {
+    get(name) {
+      if (name === 'sessionProjections') return projections;
+      if (name === 'agentDefaultModel' && defaults !== undefined) {
+        return { currentSelection: () => defaults };
+      }
+      return undefined;
+    },
+  };
+}
+
+function modelSelectionProjection(value) {
+  return { getProjections: () => ({ values: { modelSelection: value } }) };
+}
+
 test('flattens completed conversation and labels tool results', () => {
   const transcript = buildBtwTranscript([
     { role: 'system', content: [{ type: 'text', text: 'ignore' }] },
@@ -62,16 +78,66 @@ test('omits middle messages when the transcript exceeds its budget', () => {
   assert.equal(transcript.entries.at(-1).text, 'tail');
 });
 
-test('resolves the session selection before the request header and defaults', () => {
-  const ctx = {
-    get(name) {
-      if (name === 'sessionProjections') return { stateOf: () => ({ pending: { provider: 'p', model: 'm', reasoningEffort: 'high' } }) };
-      if (name === 'agentDefaultModel') return { currentSelection: () => ({ provider: 'd', model: 'd' }) };
-      return undefined;
-    },
-  };
+test('prefers the pending projection selection over next, lastUsed, header, and defaults', () => {
+  const ctx = projectionsContext(
+    modelSelectionProjection({
+      pending: { provider: 'p', model: 'm', reasoningEffort: 'high' },
+      next: { provider: 'n', model: 'n' },
+      lastUsed: { provider: 'l', model: 'l' },
+    }),
+    { provider: 'd', model: 'd' },
+  );
   const agent = { session: { requestHeader: () => ({ config: { provider: 'r', model: 'r' } }) } };
   assert.deepEqual(resolveBtwRoute(ctx, agent), { provider: 'p', model: 'm', reasoningEffort: 'high' });
+});
+
+test('reads the modelSelection projection by key for the agent session', () => {
+  const session = { requestHeader: () => ({ config: { provider: 'r', model: 'r' } }) };
+  let called;
+  const ctx = projectionsContext({
+    getProjections: (target, keys) => {
+      called = { target, keys };
+      return { values: { modelSelection: { lastUsed: { provider: 'l', model: 'l' } } } };
+    },
+  });
+  assert.deepEqual(resolveBtwRoute(ctx, { session }), { provider: 'l', model: 'l' });
+  assert.equal(called.target, session);
+  assert.deepEqual(called.keys, ['modelSelection']);
+});
+
+test('falls back to the next projection selection when nothing is pending', () => {
+  const agent = { session: { requestHeader: () => ({ config: { provider: 'r', model: 'r' } }) } };
+  const ctx = projectionsContext(modelSelectionProjection({
+    next: { provider: 'n', model: 'n' },
+    lastUsed: { provider: 'l', model: 'l' },
+  }));
+  assert.deepEqual(resolveBtwRoute(ctx, agent), { provider: 'n', model: 'n' });
+  assert.deepEqual(
+    resolveBtwRoute(projectionsContext(modelSelectionProjection({ lastUsed: { provider: 'l', model: 'l' } })), agent),
+    { provider: 'l', model: 'l' },
+  );
+});
+
+test('falls back to the request header and adapter defaults when the projection is missing', () => {
+  const agent = { session: { requestHeader: () => ({ config: { provider: 'r', model: 'r' } }) } };
+  const ctx = projectionsContext(undefined, { provider: 'd', model: 'd', reasoningEffort: 'low' });
+  assert.deepEqual(resolveBtwRoute(ctx, agent), { provider: 'r', model: 'r' });
+  assert.deepEqual(
+    resolveBtwRoute(ctx, { session: { requestHeader: () => undefined } }),
+    { provider: 'd', model: 'd', reasoningEffort: 'low' },
+  );
+  assert.deepEqual(
+    resolveBtwRoute(projectionsContext({ getProjections: () => ({ values: {} }) }), agent),
+    { provider: 'r', model: 'r' },
+  );
+  assert.deepEqual(resolveBtwRoute(projectionsContext({}), agent), { provider: 'r', model: 'r' });
+});
+
+test('a throwing projection read does not break route resolution', () => {
+  const projections = { getProjections: () => { throw new Error('projection unavailable'); } };
+  const ctx = projectionsContext(projections, { provider: 'd', model: 'd' });
+  const agent = { session: { requestHeader: () => ({ config: { provider: 'r', model: 'r' } }) } };
+  assert.deepEqual(resolveBtwRoute(ctx, agent), { provider: 'r', model: 'r' });
 });
 
 test('normalizes bounded side-thread history', () => {

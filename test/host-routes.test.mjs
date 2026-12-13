@@ -5,7 +5,7 @@ import test from 'node:test';
 import { expectRouteError, withAttachHost } from './helpers/attach-host.mjs';
 
 test('session lifecycle routes round-trip through the socket', async () => {
-  await withAttachHost(async ({ client, calls, ctx, services }) => {
+  await withAttachHost(async ({ client, calls, services }) => {
     const list = await client.request('session.list');
     assert.equal(list.items.length, 2);
     assert.deepEqual(list.items[0], {
@@ -146,20 +146,11 @@ test('session lifecycle routes round-trip through the socket', async () => {
     assert.equal(catalog.groups[0].models[0].id, 'm');
     assert.deepEqual(catalog.capabilities, { sessionOnly: true, defaultWritable: true });
     assert.equal(calls.some(call => call[0] === 'model.catalog'), true);
-    assert.equal(calls.some(call => call[0] === 'session.modelCatalog'), false);
 
-    // A pre-0.3 Host exposes the catalog on the Session controller instead.
     const modelController = services.modelController;
-    const controllerModelCatalog = ctx.sessionController.modelCatalog;
     delete services.modelController;
-    const fallbackCatalog = await client.request('model.catalog');
-    assert.equal(fallbackCatalog.groups[0].models[0].id, 'm');
-    assert.equal(calls.at(-1)[0], 'session.modelCatalog');
-
-    delete ctx.sessionController.modelCatalog;
     await expectRouteError(client.request('model.catalog'), 'model/catalog-unavailable');
     services.modelController = modelController;
-    ctx.sessionController.modelCatalog = controllerModelCatalog;
 
     const configEditor = services.configEditor;
     delete services.configEditor;
@@ -532,40 +523,44 @@ test('goal read and completion routes use the goal service', async () => {
 });
 
 test('session status tracks unread turns and clears them on mark-read', async () => {
-  await withAttachHost(async ({ client, listeners }) => {
-    const emitTurn = (sessionId, turn, failed = false) => {
-      const listener = listeners.get('session/event');
-      assert.equal(typeof listener, 'function');
-      listener({ id: sessionId }, {
-        type: 'turn/end',
-        data: { turn, reason: { kind: failed ? 'error' : 'complete' } },
-      });
-    };
+  await withAttachHost(async ({ client, calls, services }) => {
+    // The Host owns reading state; the fixture publishes the same baseline and
+    // changed frames as `sessionStatus.follow`.
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
+    const emitTurn = (sessionId, turn, failed = false) => services.sessionStatus.emitTurn(sessionId, turn, failed);
     const itemFor = async (sessionId) => {
       const list = await client.request('session.list');
       return list.items.find((item) => item.sessionId === sessionId);
     };
 
     emitTurn('s1', 2);
+    await settle();
     let item = await itemFor('s1');
     assert.equal(item.unread, true);
     assert.equal(item.lastTurn.turn, 2);
     assert.equal(item.lastTurn.failed, false);
+    assert.equal(item.lastTurn.at > 0, true);
 
     const frameSeen = once(client, 'frame');
     await client.request('session.open', { sessionId: 's1' });
     await frameSeen;
+    await settle();
     item = await itemFor('s1');
     assert.equal(item.unread, false);
 
     emitTurn('s1', 3, true);
+    await settle();
     item = await itemFor('s1');
     assert.equal(item.unread, true);
     assert.equal(item.lastTurn.failed, true);
 
     await client.request('session.markRead');
+    await settle();
     item = await itemFor('s1');
     assert.equal(item.unread, false);
+    const marks = calls.filter((call) => call[0] === 'sessionStatus.mark');
+    assert.equal(marks.length >= 2, true);
+    assert.deepEqual(marks.at(-1)[2], { type: 'read', throughTurn: 3 });
   });
 });
 
@@ -604,7 +599,7 @@ test('session.list marks pending unavailable when the Web owns both kinds', asyn
 });
 
 test('subagent routes work on a Host that only exposes listDescendants', async () => {
-  await withAttachHost(async ({ client, services, state }) => {
+  await withAttachHost(async ({ client, state }) => {
     state.sessionItems.push({
       sessionId: 'child-1',
       parentSessionId: 's1',
@@ -612,8 +607,6 @@ test('subagent routes work on a Host that only exposes listDescendants', async (
       running: true,
       projections: { values: { title: 'Long task prompt' } },
     });
-    // DSH 0.3 keeps descendant discovery only; the direct-child catalog is gone.
-    delete services.subagents.listChildren;
 
     const summary = await client.request('subagent.summary', { sessionId: 's1' });
     assert.equal(summary.supported, true);

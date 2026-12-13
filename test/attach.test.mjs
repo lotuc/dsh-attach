@@ -93,9 +93,6 @@ function createFixture(home) {
       calls.push(['fork', request]);
       return { sessionId: 'fork-1' };
     },
-    async modelCatalog() {
-      return { default: { provider: 'p', model: 'm' }, routableProviders: ['p'], groups: [{ id: 'p', name: 'P', models: [{ id: 'm', name: 'M' }] }], failures: [] };
-    },
     async selectModel(request) {
       calls.push(['selectModel', request]);
       return { selected: { provider: request.provider, model: request.model } };
@@ -119,12 +116,10 @@ function createFixture(home) {
   const state = {
     webLive: false,
     subagentListCalls: 0,
-    subagentChildrenCalls: 0,
     subagentPromptCalls: [],
     subagentPromptError: null,
     subagentSendCalls: [],
     subagentInterruptCalls: [],
-    directChildren: null,
     historyPage: null,
     subagentRows: null,
     liveAgents: new Set(),
@@ -195,10 +190,6 @@ function createFixture(home) {
     },
   };
   const subagentRuntime = {
-    async listChildren() {
-      state.subagentChildrenCalls += 1;
-      return state.directChildren ?? [{ id: 'child-1', mode: 'continuable', label: 'Reviewer', createdAt: 1 }];
-    },
     async listDescendants() {
       state.subagentListCalls += 1;
       return state.subagentRows ?? [
@@ -509,7 +500,7 @@ test('adds short catalog labels to active subagents', async () => {
 
     const cached = await client.request('subagent.summary', { sessionId: 's1' });
     assert.equal(cached.active[0].label, 'Reviewer');
-    assert.equal(state.subagentChildrenCalls, 1);
+    assert.equal(state.subagentListCalls, 1);
   });
 });
 
@@ -1040,27 +1031,42 @@ test('serves the direct-child catalog to the subagent picker', async () => {
   }
 });
 
-test('uses direct children without walking a large catalog', async () => {
+test('returns only direct children when more than 32 exist', async () => {
   const home = await mkdtemp(join(tmpdir(), 'dsh-attach-test-'));
   const host = await makeServer(home);
   const client = new AttachClient();
   try {
-    host.state.directChildren = Array.from({ length: 33 }, (_, index) => ({
-      id: `child-${index}`,
-      mode: 'continuable',
-      label: `Child ${index}`,
-      createdAt: index,
-    }));
+    host.state.subagentRows = [
+      ...Array.from({ length: 33 }, (_, index) => ({
+        kind: 'child',
+        id: `child-${index}`,
+        parentId: 's1',
+        depth: 1,
+        mode: 'continuable',
+        activity: 'running',
+        label: `Child ${index}`,
+      })),
+      {
+        kind: 'child',
+        id: 'grandchild-1',
+        parentId: 'child-0',
+        depth: 2,
+        mode: 'continuable',
+        activity: 'running',
+        label: 'Grandchild',
+      },
+    ];
     await client.connect({ timeoutMs: 2000 });
     const value = await client.request('subagent.children', { sessionId: 's1' });
     assert.equal(value.supported, true);
     assert.equal(value.directOnly, true);
     assert.equal(value.items.length, 33);
+    assert.equal(value.items.some((item) => item.id === 'grandchild-1'), false);
     assert.deepEqual(value.control, { continue: true, interrupt: true });
     assert.equal(value.items.every((item) => item.parentActive === true), true);
     assert.equal(value.items.every((item) => item.canContinue === true), true);
-    assert.equal(value.items.every((item) => item.canInterrupt === false), true);
-    assert.equal(host.state.subagentListCalls, 0);
+    assert.equal(value.items.every((item) => item.canInterrupt === true), true);
+    assert.equal(host.state.subagentListCalls, 1);
   } finally {
     client.close();
     await host.server.stop();
@@ -1363,43 +1369,16 @@ test('rejects malformed history cursors and sessions without one', async () => {
   }
 });
 
-test('falls back to the deprecated page alias for older Host APIs', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'dsh-attach-test-'));
-  const host = await makeServer(home);
-  const controller = host.ctx.sessionController;
-  delete controller.events;
-  controller.page = async (request) => ({
-    cursor: request.beforeSeq - 1,
-    hasMore: false,
-    records: [{ type: 'event', event: { type: 'user/message', seq: 3, data: { content: [{ type: 'text', text: 'old' }], source: { kind: 'user' } } } }],
-  });
-  const client = new AttachClient();
-  try {
-    await client.connect({ timeoutMs: 2000 });
-    await client.request('session.open', { sessionId: 's1' });
-    const described = await client.request('host.describe');
-    assert.ok(described.host.capabilities.includes('history.pagination'));
-    const page = await client.request('history.events', { beforeSeq: 4 });
-    assert.deepEqual(page.records.map((record) => record.event.seq), [3]);
-    assert.equal(page.oldestSeq, 3);
-  } finally {
-    client.close();
-    await host.server.stop();
-    await rm(home, { recursive: true, force: true });
-  }
-});
-
-test('reports hosts without a history pagination API', async () => {
+test('rejects history reads when the events API is absent', async () => {
   const home = await mkdtemp(join(tmpdir(), 'dsh-attach-test-'));
   const host = await makeServer(home);
   delete host.ctx.sessionController.events;
-  delete host.ctx.sessionController.page;
   const client = new AttachClient();
   try {
     await client.connect({ timeoutMs: 2000 });
     await client.request('session.open', { sessionId: 's1' });
     const described = await client.request('host.describe');
-    assert.equal(described.host.capabilities.includes('history.pagination'), false);
+    assert.equal(described.host.capabilities.includes('history.pagination'), true);
     await assert.rejects(
       () => client.request('history.events', { beforeSeq: 4 }),
       /does not expose Session history pagination/,

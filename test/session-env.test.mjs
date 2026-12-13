@@ -109,6 +109,36 @@ test('installs one patched resolver and restores the original', async () => {
   assert.deepEqual(await shell.resolve({ env: { A: '1' } }), { env: { A: '1' } });
 });
 
+test('restores through a Cordis-style traceable service proxy', async () => {
+  // Cordis 4.x exposes services through a proxy whose method reads return a
+  // fresh bound function, so an identity check against the installed wrapper
+  // cannot work. `restore()` must assign the captured original instead.
+  const target = {
+    resolve(request) {
+      return { ...request, proxied: true };
+    },
+  };
+  const shell = {
+    get resolve() {
+      return target.resolve.bind(target);
+    },
+    set resolve(fn) {
+      target.resolve = fn;
+    },
+  };
+  const env = new SessionEnv({ get: (name) => (name === 'shell' ? shell : undefined) });
+
+  env.install();
+  env.set({}, 's1', { HERDR_PANE_ID: 'p1' }, null);
+  const patched = await shell.resolve({ env: { BASE: '1' }, dshEnv: { DSH_SESSION_ID: 's1' } });
+  assert.equal(patched.env.HERDR_PANE_ID, 'p1');
+
+  env.restore();
+  const restored = await shell.resolve({ env: { BASE: '1' }, dshEnv: { DSH_SESSION_ID: 's1' } });
+  assert.equal(restored.proxied, true);
+  assert.equal(restored.env?.HERDR_PANE_ID, undefined);
+});
+
 test('tolerates a missing or frozen shell service', () => {
   const missing = new SessionEnv({ get: () => undefined });
   assert.doesNotThrow(() => missing.install());
