@@ -17,3 +17,20 @@ test('advertises sidechat only when the Host exposes sidechat.fork', async () =>
     assert.equal(after.host.capabilities.includes('sidechat'), true);
   });
 });
+
+test('does not advertise capability strings the terminal never gates on', async () => {
+  await withAttachHost(async ({ client }) => {
+    const { host } = await client.request('host.describe');
+    for (const capability of [
+      'workspace.list',
+      'subagent.list',
+      'session.rewind',
+      'btw',
+      'jobs',
+      'queue.update',
+      'session.tags',
+    ]) {
+      assert.equal(host.capabilities.includes(capability), false, capability);
+    }
+  });
+});

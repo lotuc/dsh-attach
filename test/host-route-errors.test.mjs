@@ -61,10 +61,7 @@ test('workspace and preset discovery degrades when optional services are absent'
 
     const presets = services.agentPresets;
     services.agentPresets = { list: async () => state.presets };
-    const listed = await client.request('session.presets');
-    assert.equal(listed.supported, true);
-    assert.equal(listed.defaultId, undefined);
-    assert.deepEqual(listed.presets.map((preset) => preset.id), ['standard', 'minimal', 'broken']);
+    assert.deepEqual(await client.request('session.presets'), { supported: false, presets: [] });
 
     services.agentPresets = {
       async remoteExportList() {
@@ -188,7 +185,6 @@ test('subagent catalog routes summarize, list and degrade', async () => {
     await expectRouteError(client.request('subagent.children', {}), 'attach/bad-request', /sessionId is required/u);
     const children = await client.request('subagent.children', { sessionId: 's1' });
     assert.equal(children.supported, true);
-    assert.equal(children.directOnly, false);
     assert.deepEqual(children.control, { continue: true, interrupt: true });
     assert.deepEqual(children.items.map((item) => item.id), ['child-1']);
 
@@ -241,12 +237,10 @@ test('subagent continuation and interruption map runtime failures', async () => 
 
     const runtime = services.subagents;
     const originalPrompt = runtime.prompt;
-    const originalSendMessage = runtime.sendMessage;
-    const originalInterruptByParent = runtime.interruptByParent;
     const originalInterrupt = runtime.interrupt;
-    services.subagents = { ...runtime, prompt: undefined, sendMessage: undefined };
+    services.subagents = { ...runtime, prompt: undefined };
     assert.equal((await client.request('subagent.continue', { childId: 'child-1', text: 'go' })).supported, false);
-    services.subagents = { ...runtime, interruptByParent: undefined, interrupt: undefined };
+    services.subagents = { ...runtime, interrupt: undefined };
     assert.equal((await client.request('subagent.interrupt', { childId: 'child-1' })).supported, false);
     services.subagents = runtime;
 
@@ -322,32 +316,14 @@ test('subagent continuation and interruption map runtime failures', async () => 
     }
     services.subagents.prompt = originalPrompt;
 
-    services.subagents.prompt = undefined;
-    assert.deepEqual(await client.request('subagent.continue', { childId: 'child-1', text: 'legacy' }), {
-      supported: true,
-      accepted: true,
-      messageId: 'message-legacy',
-    });
-    services.subagents.sendMessage = async () => {
-      throw Object.assign(new Error('inbox closed'), { code: 'DRAINING' });
-    };
-    await expectRouteError(
-      client.request('subagent.continue', { childId: 'child-1', text: 'later' }),
-      'subagent/delivery-unavailable',
-      /cannot accept/u,
-    );
-    services.subagents.sendMessage = originalSendMessage;
-    services.subagents.prompt = originalPrompt;
-
     const interrupted = await client.request('subagent.interrupt', { childId: 'child-1' });
     assert.deepEqual(interrupted, { supported: true, accepted: true });
-    assert.deepEqual(calls.filter((call) => call[0] === 'subagents.interruptByParent').at(-1).slice(1), [
+    assert.deepEqual(calls.filter((call) => call[0] === 'subagents.interrupt').at(-1).slice(1), [
       'child-1',
-      's1',
-      'continuable',
+      { kind: 'user', parentSessionId: 's1' },
     ]);
 
-    services.subagents.interruptByParent = () => {
+    services.subagents.interrupt = () => {
       throw Object.assign(new Error('not authorized'), { code: 'UNAUTHORIZED' });
     };
     await expectRouteError(
@@ -356,17 +332,11 @@ test('subagent continuation and interruption map runtime failures', async () => 
       /does not authorize/u,
     );
 
-    services.subagents.interruptByParent = undefined;
-    assert.deepEqual(await client.request('subagent.interrupt', { childId: 'child-1' }), {
-      supported: true,
-      accepted: true,
-    });
     services.subagents.interrupt = () => {
       throw Object.assign(new Error('stop failed'), { code: 'CANCELLED' });
     };
     await expectRouteError(client.request('subagent.interrupt', { childId: 'child-1' }), 'gateway/cancelled');
     services.subagents.interrupt = originalInterrupt;
-    services.subagents.interruptByParent = originalInterruptByParent;
 
     state.subagentRows = [];
     await expectRouteError(client.request('subagent.interrupt', { childId: 'missing' }), 'attach/not-found');
@@ -383,10 +353,9 @@ test('subagent continuation and interruption map runtime failures', async () => 
       await client.request('subagent.interrupt', { childId: 'child-1', parentSessionId: 's1' }),
       { supported: true, accepted: true },
     );
-    assert.deepEqual(calls.filter((call) => call[0] === 'subagents.interruptByParent').at(-1).slice(1), [
+    assert.deepEqual(calls.filter((call) => call[0] === 'subagents.interrupt').at(-1).slice(1), [
       'child-1',
-      's1',
-      'continuable',
+      { kind: 'user', parentSessionId: 's1' },
     ]);
 
     state.sessionItems = [
@@ -419,8 +388,7 @@ test('subagent continuation and interruption map runtime failures', async () => 
         return catalogReads === 1 ? async () => [] : undefined;
       },
       prompt: async () => ({ messageId: 'unused' }),
-      sendMessage: async () => 'unused',
-      interruptByParent: () => ({ accepted: true }),
+      interrupt: () => ({ accepted: true }),
     };
     catalogReads = 0;
     await expectRouteError(
@@ -445,8 +413,7 @@ test('subagent continuation and interruption map runtime failures', async () => 
         };
       },
       prompt: async () => ({ messageId: 'unused' }),
-      sendMessage: async () => 'unused',
-      interruptByParent: () => ({ accepted: true }),
+      interrupt: () => ({ accepted: true }),
     };
     await expectRouteError(
       client.request('subagent.continue', { childId: 'child-1', text: 'go' }),
@@ -514,6 +481,6 @@ test('session tags degrade without the organizer and forward through its service
     assert.deepEqual(changes, [{ id: 's1', operation: { set: [] } }]);
 
     const described = await client.request('host.describe');
-    assert.ok(described.host.capabilities.includes('session.tags'));
+    assert.equal(described.host.capabilities.includes('session.tags'), false);
   });
 });

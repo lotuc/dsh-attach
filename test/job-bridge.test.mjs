@@ -52,7 +52,7 @@ function serverWithJobs() {
 
 test('bridges job list, output and kill through the attach server', () => {
   const { server, calls, view } = serverWithJobs();
-  assert.ok(server.hostInfo.capabilities.includes('jobs'));
+  assert.equal(server.hostInfo.capabilities.includes('jobs'), false);
   assert.deepEqual(server.listJobs('s1'), { jobs: [view] });
   assert.deepEqual(server.readJob('s1', 'bash-a', 0), {
     chunks: [{ at: 0, text: 'ok' }],

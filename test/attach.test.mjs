@@ -93,10 +93,6 @@ function createFixture(home) {
       calls.push(['fork', request]);
       return { sessionId: 'fork-1' };
     },
-    async selectModel(request) {
-      calls.push(['selectModel', request]);
-      return { selected: { provider: request.provider, model: request.model } };
-    },
   };
 
   const agent = { id: 's1', session: { id: 's1', header: { cwd: '/tmp/work' } } };
@@ -118,7 +114,6 @@ function createFixture(home) {
     subagentListCalls: 0,
     subagentPromptCalls: [],
     subagentPromptError: null,
-    subagentSendCalls: [],
     subagentInterruptCalls: [],
     historyPage: null,
     subagentRows: null,
@@ -209,12 +204,8 @@ function createFixture(home) {
       if (state.subagentPromptError !== null) throw state.subagentPromptError;
       return { messageId: 'message-1' };
     },
-    sendMessage(sender, targetId, content) {
-      state.subagentSendCalls.push({ sender, targetId, content });
-      return 'message-legacy';
-    },
-    interruptByParent(childId, parentId, mode) {
-      state.subagentInterruptCalls.push({ childId, parentId, mode });
+    interrupt(childId, options) {
+      state.subagentInterruptCalls.push({ childId, options });
       return { accepted: true };
     },
   };
@@ -235,7 +226,6 @@ function createFixture(home) {
       if (name === 'shell') return shell;
       if (name === 'skills') return {
         snapshot: async () => ({ skills: state.skills, complete: true }),
-        list: async () => state.skills,
         get: async (skillName) => state.skills.find((skill) => skill.name === skillName),
       };
       if (name === 'typertGateway') return { hasLiveClient: () => state.webLive };
@@ -1011,7 +1001,6 @@ test('serves the direct-child catalog to the subagent picker', async () => {
     assert.equal(client.host?.capabilities?.includes('subagent.interrupt'), true);
     const value = await client.request('subagent.children', { sessionId: 's1' });
     assert.equal(value.supported, true);
-    assert.equal(value.directOnly, false);
     assert.deepEqual(value.control, { continue: true, interrupt: true });
     assert.deepEqual(value.items, [{
       id: 'child-1',
@@ -1059,7 +1048,6 @@ test('returns only direct children when more than 32 exist', async () => {
     await client.connect({ timeoutMs: 2000 });
     const value = await client.request('subagent.children', { sessionId: 's1' });
     assert.equal(value.supported, true);
-    assert.equal(value.directOnly, true);
     assert.equal(value.items.length, 33);
     assert.equal(value.items.some((item) => item.id === 'grandchild-1'), false);
     assert.deepEqual(value.control, { continue: true, interrupt: true });
@@ -1103,28 +1091,6 @@ test('continues a continuable child through the addressed prompt route', async (
       client.request('subagent.continue', { childId: 'child-1', text: 'later' }),
       (error) => error.code === 'subagent/delivery-unavailable' && /cannot accept a message/.test(error.message),
     );
-  } finally {
-    client.close();
-    await host.server.stop();
-    await rm(home, { recursive: true, force: true });
-  }
-});
-
-test('falls back to the adjacent-Agent sendMessage primitive', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'dsh-attach-test-'));
-  const host = await makeServer(home);
-  const client = new AttachClient();
-  try {
-    await client.connect({ timeoutMs: 2000 });
-    await client.request('session.open', { sessionId: 's1' });
-    const runtime = host.ctx.get('subagents');
-    runtime.prompt = undefined;
-    const value = await client.request('subagent.continue', { childId: 'child-1', text: 'legacy path' });
-    assert.deepEqual(value, { supported: true, accepted: true, messageId: 'message-legacy' });
-    assert.equal(host.state.subagentSendCalls.length, 1);
-    assert.equal(host.state.subagentSendCalls[0].sender.id, 's1');
-    assert.equal(host.state.subagentSendCalls[0].targetId, 'child-1');
-    assert.deepEqual(host.state.subagentSendCalls[0].content, [{ type: 'text', text: 'legacy path' }]);
   } finally {
     client.close();
     await host.server.stop();
@@ -1196,8 +1162,7 @@ test('reports a missing parent for continuation and accepts interrupt', async ()
     assert.deepEqual(stopped, { supported: true, accepted: true });
     assert.deepEqual(host.state.subagentInterruptCalls, [{
       childId: 'child-1',
-      parentId: 'offline-parent',
-      mode: 'continuable',
+      options: { kind: 'user', parentSessionId: 'offline-parent' },
     }]);
   } finally {
     client.close();
@@ -1220,8 +1185,7 @@ test('interrupts the currently viewed subagent with its durable parent address',
     assert.deepEqual(value, { supported: true, accepted: true });
     assert.deepEqual(host.state.subagentInterruptCalls, [{
       childId: 'child-1',
-      parentId: 's1',
-      mode: 'continuable',
+      options: { kind: 'user', parentSessionId: 's1' },
     }]);
   } finally {
     client.close();
@@ -1239,8 +1203,6 @@ test('reports unsupported subagent control when the runtime lacks the methods', 
     await client.request('session.open', { sessionId: 's1' });
     const runtime = host.ctx.get('subagents');
     runtime.prompt = undefined;
-    runtime.sendMessage = undefined;
-    runtime.interruptByParent = undefined;
     runtime.interrupt = undefined;
 
     const described = await client.request('host.describe');
@@ -1320,10 +1282,7 @@ test('serves an older history page keyed by beforeSeq', async () => {
     });
     assert.deepEqual(page.records.map((record) => record.event.seq), [5, 6]);
     assert.equal(page.hasMore, true);
-    assert.equal(page.cursor, 20);
-    assert.equal(page.oldestSeq, 5);
-    assert.equal(page.newestSeq, 6);
-    assert.equal(page.beforeSeq, 10);
+    assert.deepEqual(Object.keys(page).sort(), ['hasMore', 'records']);
 
     const described = await client.request('host.describe');
     assert.ok(described.host.capabilities.includes('history.pagination'));
@@ -1362,27 +1321,6 @@ test('rejects malformed history cursors and sessions without one', async () => {
       );
     }
     assert.equal(host.calls.some((entry) => entry[0] === 'events'), false, 'invalid cursors never reach DSH');
-  } finally {
-    client.close();
-    await host.server.stop();
-    await rm(home, { recursive: true, force: true });
-  }
-});
-
-test('rejects history reads when the events API is absent', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'dsh-attach-test-'));
-  const host = await makeServer(home);
-  delete host.ctx.sessionController.events;
-  const client = new AttachClient();
-  try {
-    await client.connect({ timeoutMs: 2000 });
-    await client.request('session.open', { sessionId: 's1' });
-    const described = await client.request('host.describe');
-    assert.equal(described.host.capabilities.includes('history.pagination'), true);
-    await assert.rejects(
-      () => client.request('history.events', { beforeSeq: 4 }),
-      /does not expose Session history pagination/,
-    );
   } finally {
     client.close();
     await host.server.stop();

@@ -8,8 +8,8 @@ import {
   reviewApproval,
   suggestApprovalRule,
   suggestionMatchesContext,
-  suggestCommandPrefix,
 } from '../lib/host/approval-review.js';
+import { suggestCommandPrefix } from '../lib/shared/command-rules.js';
 
 const payload = {
   toolName: 'bash',

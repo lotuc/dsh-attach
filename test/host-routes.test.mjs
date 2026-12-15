@@ -50,7 +50,6 @@ test('session lifecycle routes round-trip through the socket', async () => {
     await expectRouteError(client.request('session.cancel'), 'attach/no-session');
     await expectRouteError(client.request('session.prompt', { text: 'hi' }), 'attach/no-session');
     await expectRouteError(client.request('session.rename', { title: 'x' }), 'attach/no-session');
-    await expectRouteError(client.request('session.selectModel', { provider: 'p', model: 'm' }), 'attach/no-session');
     await expectRouteError(client.request('session.open', {}), 'attach/bad-request');
 
     const frameSeen = once(client, 'frame');
@@ -107,20 +106,6 @@ test('session lifecycle routes round-trip through the socket', async () => {
       title: 'New title',
     });
     await expectRouteError(client.request('session.rename', { title: '  ' }), 'attach/bad-request', /title is empty/u);
-
-    const selected = await client.request('session.selectModel', {
-      provider: 'p',
-      model: 'm',
-      reasoningEffort: 'high',
-    });
-    assert.deepEqual(selected, { selected: { provider: 'p', model: 'm' } });
-    assert.deepEqual(calls.find((call) => call[0] === 'session.selectModel')[1], {
-      sessionId: 's1',
-      provider: 'p',
-      model: 'm',
-      reasoningEffort: 'high',
-    });
-    await expectRouteError(client.request('session.selectModel', { provider: '', model: 'm' }), 'attach/bad-request');
 
     const beforeDefault = calls.length;
     const selectedOnly = await client.request('session.selectModelOnly', {
@@ -192,7 +177,6 @@ test('session lifecycle routes round-trip through the socket', async () => {
       'session.archive',
       'session.pin',
       'session.presets',
-      'jobs',
       'goal.complete',
       'history.pagination',
       'subagent.continue',
@@ -286,10 +270,7 @@ test('history pagination, queue edits and jobs go through the socket', async () 
     const page = await client.request('history.events', { beforeSeq: 10 });
     assert.equal(page.records.length, 4);
     assert.equal(page.hasMore, true);
-    assert.equal(page.cursor, 9);
-    assert.equal(page.oldestSeq, 5);
-    assert.equal(page.newestSeq, 8);
-    assert.equal(page.beforeSeq, 10);
+    assert.deepEqual(Object.keys(page).sort(), ['hasMore', 'records']);
     assert.deepEqual(calls.find((call) => call[0] === 'session.events')[1], {
       address: { kind: 'session', sessionId: 's1' },
       beforeSeq: 10,
@@ -442,15 +423,6 @@ test('commands and skills are discovered and executed for the followed session',
     assert.equal((await client.request('skill.get', { name: 'missing' })).skill, null);
 
     const skills = services.skills;
-    services.skills = {
-      list: async () => skills.list(),
-      get: async (name) => skills.get(name),
-    };
-    const fallback = await client.request('skill.list');
-    assert.equal(fallback.supported, true);
-    assert.equal(fallback.complete, true);
-    assert.deepEqual(fallback.skills.map((skill) => skill.name), ['clojure-eval', 'user-only']);
-
     ctx.workingDirectory.ensure = async () => {
       throw new Error('cwd unavailable');
     };
@@ -617,7 +589,6 @@ test('subagent routes work on a Host that only exposes listDescendants', async (
 
     const children = await client.request('subagent.children', { sessionId: 's1' });
     assert.equal(children.supported, true);
-    assert.equal(children.directOnly, false);
     assert.deepEqual(children.items.map((item) => item.id), ['child-1']);
     assert.equal(children.items[0].label, 'Reviewer');
     assert.equal(children.items[0].parentActive, true);

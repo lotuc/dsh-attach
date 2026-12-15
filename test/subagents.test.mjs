@@ -53,7 +53,7 @@ test('summarizeSubagents ignores inactive rows and cycles', () => {
   });
 });
 
-test('mapSubagentRow normalizes fields and applies overrides', () => {
+test('mapSubagentRow normalizes fields', () => {
   assert.deepEqual(mapSubagentRow({ id: 7, parentId: 3, depth: 2, mode: 'one-shot', activity: 'running', label: 'Reviewer' }), {
     id: '7',
     parentId: '3',
@@ -61,18 +61,5 @@ test('mapSubagentRow normalizes fields and applies overrides', () => {
     mode: 'one-shot',
     activity: 'running',
     label: 'Reviewer',
-  });
-
-  assert.deepEqual(mapSubagentRow({ id: 'c1', parentId: 'root', activity: 'inactive' }, {
-    parentId: 'root',
-    depth: 1,
-    activity: 'running',
-  }), {
-    id: 'c1',
-    parentId: 'root',
-    depth: 1,
-    mode: 'unknown',
-    activity: 'running',
-    label: null,
   });
 });

@@ -249,10 +249,6 @@ export function createHostFixture() {
       calls.push(['session.fork', request]);
       return { sessionId: 'fork-1' };
     },
-    async selectModel(request) {
-      calls.push(['session.selectModel', request]);
-      return { selected: { provider: request.provider, model: request.model } };
-    },
     async resolveAgent(sessionId) {
       calls.push(['session.resolveAgent', sessionId]);
       if (state.resolveAgentResult !== undefined) return state.resolveAgentResult;
@@ -287,14 +283,6 @@ export function createHostFixture() {
     async prompt(request) {
       calls.push(['subagents.prompt', request]);
       return { messageId: 'message-1' };
-    },
-    sendMessage(parent, childId, content) {
-      calls.push(['subagents.sendMessage', parent?.id, childId, content]);
-      return 'message-legacy';
-    },
-    interruptByParent(childId, parentId, mode) {
-      calls.push(['subagents.interruptByParent', childId, parentId, mode]);
-      return { accepted: true };
     },
     interrupt(childId, options) {
       calls.push(['subagents.interrupt', childId, options]);
@@ -355,10 +343,6 @@ export function createHostFixture() {
     async snapshot(options) {
       calls.push(['skills.snapshot', options]);
       return { skills: state.skills, complete: true };
-    },
-    async list() {
-      calls.push(['skills.list']);
-      return state.skills;
     },
     async get(skillName) {
       calls.push(['skills.get', skillName]);

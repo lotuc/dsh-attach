@@ -74,9 +74,7 @@ test('the default fixture serves the 0.3-only routes end to end', async () => {
     const opened = await client.request('session.open', { sessionId: 's1' });
     assert.equal(opened.applied, true);
     const history = await client.request('history.events', { beforeSeq: 1 });
-    assert.deepEqual(history.records, []);
-    assert.equal(history.beforeSeq, 1);
-    assert.equal(history.hasMore, false);
+    assert.deepEqual(history, { records: [], hasMore: false });
 
     const called = calls.map((call) => call[0]);
     assert.ok(called.includes('model.catalog'), 'model.catalog must read modelController.catalog');

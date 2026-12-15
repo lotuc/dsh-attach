@@ -16,24 +16,32 @@ import {
   subagentControlCapabilities as hostControlCapabilities,
 } from '../lib/host/subagent-control.js';
 
-test('detects host control methods without assuming one runtime generation', () => {
+test('detects host control methods from the DSH 0.3 runtime shape', () => {
+  assert.deepEqual(hostControlCapabilities({
+    listDescendants() {},
+    prompt() {},
+    interrupt() {},
+  }), {
+    continue: true,
+    interrupt: true,
+  });
   assert.deepEqual(hostControlCapabilities({
     listDescendants() {},
     prompt() {},
     interruptByParent() {},
   }), {
     continue: true,
-    interrupt: true,
+    interrupt: false,
   });
   assert.deepEqual(hostControlCapabilities({
     listDescendants() {},
     sendMessage() {},
     interrupt() {},
   }), {
-    continue: true,
+    continue: false,
     interrupt: true,
   });
-  assert.deepEqual(hostControlCapabilities({ prompt() {}, interruptByParent() {} }), {
+  assert.deepEqual(hostControlCapabilities({ prompt() {}, interrupt() {} }), {
     continue: false,
     interrupt: false,
   });
