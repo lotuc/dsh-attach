@@ -6,10 +6,22 @@ import {
   LOCAL_COMMAND_REGISTRY,
 } from '../lib/client/local-commands.js';
 import {
-  COMPLETION_KINDS,
   hintAlternatives,
   localCommandItems,
 } from '../lib/client/command-catalog.js';
+
+/** Completion kinds the local command registry may declare. */
+const COMPLETION_KINDS = Object.freeze([
+  'session-id',
+  'preset-id',
+  'job-id',
+  'subagent-id',
+  'skill-name',
+  'static',
+  'model',
+  'detail-level',
+  'permission-preset',
+]);
 
 function fakeClient() {
   return {

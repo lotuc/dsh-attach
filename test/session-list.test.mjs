@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { buildSessionBoard, buildSessionList, sessionDetails, sessionLabel, shouldCollapseIdle } from '../lib/client/session-list.js';
+import { buildSessionBoard, sessionDetails, sessionLabel, shouldCollapseIdle } from '../lib/client/session-list.js';
 
 const now = Date.now();
 
@@ -40,31 +40,33 @@ const workspaceView = {
 };
 
 test('builds one flat row per visible session with metadata after the title', () => {
-  const items = buildSessionList({
+  const { items } = buildSessionBoard({
     sessions: [s1, s2, s3, s4],
     workspaceView,
     allSessions: [s1, s2, s3, s4, child],
     currentSessionId: 's2',
   });
+  const sessions = items.filter((item) => item.kind === 'session');
 
-  assert.equal(items.length, 3);
-  assert.deepEqual(items.map((item) => item.value), ['s2', 's1', 's3']);
-  assert.equal(items[0].flat, true);
-  assert.equal(items[0].current, true);
-  assert.equal(items[0].label, 'Session s2 · Main');
-  assert.equal(items[0].table, true);
-  assert.equal(items[0].columns[0].text, 'running');
-  assert.equal(items[0].path, '/work');
-  assert.equal(items[0].columns[1].text, '1/1');
-  assert.match(items[0].columns[2].text, /ago/);
-  assert.equal(items.some((item) => item.value === 's4'), false);
+  assert.equal(sessions.length, 3);
+  assert.deepEqual(sessions.map((item) => item.value), ['s2', 's1', 's3']);
+  assert.equal(sessions[0].flat, true);
+  assert.equal(sessions[0].current, true);
+  assert.equal(sessions[0].label, 'Session s2 · Main');
+  assert.equal(sessions[0].table, true);
+  assert.equal(sessions[0].columns[0].text, 'running');
+  assert.equal(sessions[0].path, '/work');
+  assert.equal(sessions[0].columns[1].text, '1/1');
+  assert.match(sessions[0].columns[2].text, /ago/);
+  assert.equal(sessions.some((item) => item.value === 's4'), false);
 });
 
 test('uses cwd basename as a fallback workspace label', () => {
-  const [item] = buildSessionList({
+  const { items } = buildSessionBoard({
     sessions: [s3],
     workspaceView: { items: [], archivedSessionIds: [] },
   });
+  const [item] = items.filter((candidate) => candidate.kind === 'session');
   assert.equal(item.label, 'Session s3 · other');
   assert.equal(item.path, '/other');
 });
@@ -75,19 +77,20 @@ test('sessionLabel falls back to a stable untitled label', () => {
 
 test('pins sort before unpinned sessions and archived rows are opt-in', () => {
   const pinnedView = { ...workspaceView, pinnedSessionIds: ['s3'] };
-  const items = buildSessionList({
+  const { items } = buildSessionBoard({
     sessions: [s1, s2, s3, s4],
     workspaceView: pinnedView,
     allSessions: [s1, s2, s3, s4, child],
     currentSessionId: 's2',
     includeArchived: true,
   });
+  const sessions = items.filter((item) => item.kind === 'session');
 
-  assert.deepEqual(items.map((item) => item.value), ['s2', 's3', 's1', 's4']);
-  assert.equal(items[1].pinned, true);
-  assert.match(items[1].label, / ◆$/u);
-  assert.equal(items[3].archived, true);
-  assert.match(items[3].label, /· archived$/u);
+  assert.deepEqual(sessions.map((item) => item.value), ['s2', 's3', 's1', 's4']);
+  assert.equal(sessions[1].pinned, true);
+  assert.match(sessions[1].label, / ◆$/u);
+  assert.equal(sessions[3].archived, true);
+  assert.match(sessions[3].label, /· archived$/u);
 });
 
 test('groups sessions by attention and keeps pending above running and unread', () => {
@@ -160,7 +163,11 @@ test('details expand only facts already on the row', () => {
     lastTurn: { turn: 2, at: now - 60_000, failed: true },
     unread: true,
   });
-  const [item] = buildSessionList({ sessions: [row], workspaceView: { items: [], archivedSessionIds: [] } });
+  const { items } = buildSessionBoard({
+    sessions: [row],
+    workspaceView: { items: [], archivedSessionIds: [] },
+  });
+  const [item] = items.filter((candidate) => candidate.kind === 'session');
   const details = sessionDetails(item);
 
   assert.match(details, /auth refactor/u);

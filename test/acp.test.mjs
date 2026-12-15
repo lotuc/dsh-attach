@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
 
-import { AcpServer, applyAcpEnvDefaults, parseAcpArgs, runAcp, runAcpCli } from '../lib/client/acp.js';
+import { AcpServer, applyAcpEnvDefaults, runAcp, runAcpCli } from '../lib/client/acp.js';
 import {
   AcpError,
   modelStateFromCatalog,
@@ -1696,11 +1696,6 @@ test('standalone env defaults fill only unset options', () => {
   const explicit = applyAcpEnvDefaults({ ssh: 'cli-host', waitSubagents: true }, env);
   assert.equal(explicit.ssh, 'cli-host');
   assert.equal(explicit.waitSubagents, true);
-  const parsed = parseAcpArgs(['--ssh', 'cli-host'], env);
-  assert.equal(parsed.acp, true);
-  assert.equal(parsed.ssh, 'cli-host');
-  assert.equal(parsed.permission, 'auto');
-  assert.equal(parsed.model, 'p/m');
 });
 
 test('runAcpCli handles -v and -h without starting a server', async () => {
@@ -1722,6 +1717,38 @@ test('runAcpCli handles -v and -h without starting a server', async () => {
 
   const bad = await runAcpCli(['--nope'], { stdout: capture().stream, stderr: capture().stream });
   assert.equal(bad, 2);
+
+  const exec = await runAcpCli(['--exec'], { stdout: capture().stream, stderr: capture().stream, env: {} });
+  assert.equal(exec, 2, '--acp is implied, so --exec is a conflict');
+});
+
+test('runAcpCli parses standalone arguments and applies env defaults', async () => {
+  const env = {
+    DSH_HOME: '/nonexistent-dsh-home',
+    DSH_ATTACH_SSH: 'env-host',
+    DSH_ATTACH_PERMISSION: 'auto',
+    DSH_ATTACH_MODEL: 'p/m',
+    DSH_ATTACH_WAIT_SUBAGENTS: '0',
+  };
+  const events = [];
+  const stdin = new PassThrough();
+  const run = runAcpCli(['--ssh', 'cli-host'], {
+    stdin,
+    stdout: new PassThrough(),
+    stderr: new PassThrough(),
+    env,
+    log: { event: (name, data) => events.push([name, data]) },
+    createClient: async () => {
+      throw new Error('no Host should be contacted');
+    },
+  });
+  stdin.end();
+  assert.equal(await run, 0);
+  const start = events.find(([name]) => name === 'acp.start')?.[1];
+  assert.equal(start.remote, true);
+  assert.equal(start.permission, 'auto');
+  assert.equal(start.model, 'p/m');
+  assert.equal(start.waitSubagents, false);
 });
 
 test('protocol helpers project tools, content, modes, and models', () => {

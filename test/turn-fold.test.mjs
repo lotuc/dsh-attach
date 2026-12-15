@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { TranscriptDocument, TurnFoldRow, formatTurnDuration } from '../lib/client/turn-fold.js';
+import { formatDuration } from '../lib/client/format.js';
+import { TranscriptDocument, TurnFoldRow } from '../lib/client/turn-fold.js';
 
 test('formats compact turn durations', () => {
-  assert.equal(formatTurnDuration(0), '<1s');
-  assert.equal(formatTurnDuration(2_400), '2s');
-  assert.equal(formatTurnDuration(65_000), '1m 5s');
-  assert.equal(formatTurnDuration(120_000), '2m');
+  assert.equal(formatDuration(0), '<1s');
+  assert.equal(formatDuration(2_400), '2s');
+  assert.equal(formatDuration(65_000), '1m 5s');
+  assert.equal(formatDuration(120_000), '2m');
 });
 
 test('summarizes one turn and hides its process rows when collapsed', () => {

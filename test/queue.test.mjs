@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { queueItems, queueSections, queueText } from '../lib/client/queue.js';
+import { queueItems, queueSections } from '../lib/client/queue.js';
 
 const entries = [
   {
@@ -23,7 +23,7 @@ test('formats queued prompts with their delivery target', () => {
   assert.equal(items[0].meta, 'next turn');
   assert.match(items[1].label, /steering.*steer this/);
   assert.equal(items[1].meta, 'next step');
-  assert.equal(queueText(entries[1]), 'steer this');
+  assert.equal(queueSections(entries[1])[0].text, 'steer this');
 });
 
 test('builds read-only queue details and keeps ids searchable', () => {
