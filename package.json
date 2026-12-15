@@ -71,7 +71,7 @@
     "check:syntax": "node scripts/check-syntax.mjs",
     "check:docs": "node scripts/check-docs.mjs",
     "check:commands": "node scripts/check-commands.mjs",
-    "lint": "eslint lib bin scripts test",
+    "lint": "eslint .",
     "check": "pnpm lint && pnpm check:syntax && pnpm check:docs && pnpm check:commands && pnpm check:client && pnpm test",
     "test:plugin": "node --test plugins/session-organizer/test/*.test.js",
     "check:client": "node plugins/session-organizer/scripts/check-client.mjs"

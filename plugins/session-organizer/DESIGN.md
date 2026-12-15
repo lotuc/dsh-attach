@@ -88,7 +88,6 @@ The store snapshot is the panel's only asynchronous input:
   error: string | null,        // last preference-write failure
   loadError: 'unreachable' | null,
   writable: boolean,           // false until a load succeeds
-  agents: { [sessionId]: { total, running } },
 }
 ```
 
@@ -166,14 +165,12 @@ is the only automatic tag.
 
 - `document.test.js` — normalization, caps, prefs defaults, migration.
 - `store.test.js` — non-persistable after a failed load (tag writes refuse; view prefs stay local), legacy repair, debounce,
-  tag responses, refresh isolation, agent counts, retry.
+  tag responses, refresh isolation, retry.
 - `derive.test.js` — filters, attention ordering, board partition, groupings.
-- `agents.test.js` — nested parent resolution, cache expiry and 503 failures.
 - `session.test.js` — subagent-row predicate.
 - `session-actions.test.js` — archive refusal, confirmation and the stopActivity retry.
 - `host-routes.test.js` — state/prefs/tags/service round-trip, malformed JSON,
-  version-1 normalization, a dropped 13th tag, corrupt-file backup, and
-  agents 200/503 over the HTTP routes.
+  version-1 normalization, a dropped 13th tag, and corrupt-file backup.
 - `panel-smoke.test.js` — evaluates the built bundle, applies it on a fake
   context, and renders a board card, a tagged agent-running row, and the
   read-only controls.

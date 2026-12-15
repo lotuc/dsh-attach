@@ -55,9 +55,6 @@ const en = {
   'panel.nothing': 'Nothing here',
   'panel.earlierSummary': '{count} earlier sessions',
   'panel.tags': 'Tags',
-  'panel.filters': 'Filters',
-  'panel.open': 'Open',
-  'panel.noTags': 'No tags yet',
   'panel.tipTagsShort': 'No tags yet — click the tag icon on a session to add one.',
   'panel.tipTagsReadOnly': 'No tags yet — tag editing is disabled while the organizer document is unavailable.',
   'panel.clearFilters': 'Clear',
@@ -83,7 +80,6 @@ const en = {
   'panel.unpin': 'Unpin',
   'panel.archive': 'Archive',
   'panel.unarchive': 'Unarchive',
-  'panel.archived': 'Archived',
   'panel.unread': 'Unread',
   'panel.agentsRunning': 'Subagents running',
   'panel.tagLimit': 'Tag limit reached; {count} tag(s) were not added.',
@@ -118,9 +114,6 @@ const zh = {
   'panel.nothing': '没有内容',
   'panel.earlierSummary': '更早的 {count} 个会话',
   'panel.tags': '标签',
-  'panel.filters': '筛选',
-  'panel.open': '打开',
-  'panel.noTags': '还没有标签',
   'panel.tipTagsShort': '还没有标签——点会话上的标签图标添加。',
   'panel.tipTagsReadOnly': '还没有标签——organizer 文档不可用，标签编辑已禁用。',
   'panel.clearFilters': '清除',
@@ -146,7 +139,6 @@ const zh = {
   'panel.unpin': '取消固定',
   'panel.archive': '归档',
   'panel.unarchive': '取消归档',
-  'panel.archived': '已归档',
   'panel.unread': '未读',
   'panel.agentsRunning': '子代理运行中',
   'panel.tagLimit': '标签已达上限，{count} 个未添加。',
@@ -607,8 +599,6 @@ function SessionsPanel({
   const view = viewOf(prefs);
   const showArchived = prefs.archived;
   const collapsed = useMemo(() => new Set(prefs.collapsed), [prefs.collapsed]);
-
-  const tagsOf = sessionId => tags[sessionId] ?? [];
 
   const rows = useMemo(() => buildRows({
     sessions,

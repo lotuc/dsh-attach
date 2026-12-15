@@ -693,9 +693,6 @@ var en = {
   "panel.nothing": "Nothing here",
   "panel.earlierSummary": "{count} earlier sessions",
   "panel.tags": "Tags",
-  "panel.filters": "Filters",
-  "panel.open": "Open",
-  "panel.noTags": "No tags yet",
   "panel.tipTagsShort": "No tags yet \u2014 click the tag icon on a session to add one.",
   "panel.tipTagsReadOnly": "No tags yet \u2014 tag editing is disabled while the organizer document is unavailable.",
   "panel.clearFilters": "Clear",
@@ -721,7 +718,6 @@ var en = {
   "panel.unpin": "Unpin",
   "panel.archive": "Archive",
   "panel.unarchive": "Unarchive",
-  "panel.archived": "Archived",
   "panel.unread": "Unread",
   "panel.agentsRunning": "Subagents running",
   "panel.tagLimit": "Tag limit reached; {count} tag(s) were not added.",
@@ -755,9 +751,6 @@ var zh = {
   "panel.nothing": "\u6CA1\u6709\u5185\u5BB9",
   "panel.earlierSummary": "\u66F4\u65E9\u7684 {count} \u4E2A\u4F1A\u8BDD",
   "panel.tags": "\u6807\u7B7E",
-  "panel.filters": "\u7B5B\u9009",
-  "panel.open": "\u6253\u5F00",
-  "panel.noTags": "\u8FD8\u6CA1\u6709\u6807\u7B7E",
   "panel.tipTagsShort": "\u8FD8\u6CA1\u6709\u6807\u7B7E\u2014\u2014\u70B9\u4F1A\u8BDD\u4E0A\u7684\u6807\u7B7E\u56FE\u6807\u6DFB\u52A0\u3002",
   "panel.tipTagsReadOnly": "\u8FD8\u6CA1\u6709\u6807\u7B7E\u2014\u2014organizer \u6587\u6863\u4E0D\u53EF\u7528\uFF0C\u6807\u7B7E\u7F16\u8F91\u5DF2\u7981\u7528\u3002",
   "panel.clearFilters": "\u6E05\u9664",
@@ -783,7 +776,6 @@ var zh = {
   "panel.unpin": "\u53D6\u6D88\u56FA\u5B9A",
   "panel.archive": "\u5F52\u6863",
   "panel.unarchive": "\u53D6\u6D88\u5F52\u6863",
-  "panel.archived": "\u5DF2\u5F52\u6863",
   "panel.unread": "\u672A\u8BFB",
   "panel.agentsRunning": "\u5B50\u4EE3\u7406\u8FD0\u884C\u4E2D",
   "panel.tagLimit": "\u6807\u7B7E\u5DF2\u8FBE\u4E0A\u9650\uFF0C{count} \u4E2A\u672A\u6DFB\u52A0\u3002",
@@ -1267,7 +1259,6 @@ function SessionsPanel({
   const view = viewOf(prefs);
   const showArchived = prefs.archived;
   const collapsed = (0, import_react.useMemo)(() => new Set(prefs.collapsed), [prefs.collapsed]);
-  const tagsOf = (sessionId) => tags[sessionId] ?? [];
   const rows = (0, import_react.useMemo)(() => buildRows({
     sessions,
     archived: archivedSet,
