@@ -314,8 +314,8 @@ Evaluation fails closed. No allow is produced when any of these is true:
 - `danger-full-access` is requested without an explicit full-access rule;
 - the rule file/aggregate cannot be read.
 
-An older Host without `approval.session-allow` simply never receives the
-mirror request; `s` stays terminal-local, and the panel still works.
+A Host without `approval.session-allow` simply never receives the mirror
+request; `s` stays terminal-local, and the panel still works.
 
 ### `a`: always allow
 
@@ -356,8 +356,8 @@ Runtime commands:
 ```
 
 The Host advertises `sandbox.roots` only when
-`@deepseek-ai/dsh-sandbox-policy` is mounted. On an older Host the commands
-report that the route is unavailable and `w` is not offered.
+`@deepseek-ai/dsh-sandbox-policy` is mounted. When the service is absent the
+commands report that the route is unavailable and `w` is not offered.
 
 Validation happens before `registerWritableRoot`:
 

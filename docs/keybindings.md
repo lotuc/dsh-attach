@@ -212,9 +212,8 @@ with `DSH_ATTACH_PREVIEW_EXIT_AFTER`; default stays open.
 ## Host commands
 
 Host `ctx.commands` entries are merged after local commands and execute inside
-the Host (for example `/compact`). Unknown commands become normal prompts. Host
-commands/subagent history require plugin 0.10.0+; pending interaction replay
-requires 0.8.0+. Reload DSH after plugin upgrades.
+the Host (for example `/compact`). Unknown commands become normal prompts.
+Reload DSH after plugin upgrades.
 
 
 ## Side-question card

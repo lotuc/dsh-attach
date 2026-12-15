@@ -229,8 +229,7 @@ unless `--all` is used. The interactive Sessions board also hides subagents; use
 same `--all` filter and newest-first order, but keeps full `sessionId`, `cwd`,
 `title`, `agentPreset`, and `model` values instead of truncating columns. Rows
 also carry `pending`, `pendingKnown`, `pendingComplete`, `lastTurn`, and
-`unread`; on older Hosts `pendingKnown` is false and the status objects are
-null.
+`unread`.
 
 ```sh
 dsh-attach --list --json

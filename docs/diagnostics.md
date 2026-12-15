@@ -73,8 +73,7 @@ next state report; see [Herdr](herdr.md#pane-ownership).
 - **Render cache**: only rows whose fields or width changed reflow.
 - **Bounded transcript**: 5,000 rows while following; 10,000 hard cap; trim
   deferred while scrolled up.
-- **Subagent refresh**: `subagent.summary` debounced/polled; older Hosts use
-  `session.list` less often.
+- **Subagent refresh**: `subagent.summary` debounced/polled.
 - **Session discovery**: in-flight requests shared, 5s cache, optional workspace
   lookup capped at 300 ms.
 - **Mouse**: button-motion tracking by default; enable full motion with
@@ -94,12 +93,12 @@ Logs: `frame-stats` every 50 frames, per-key `input-latency`, `loop-lag` over
 
 ## Host capabilities
 
-- `subagent.summary` (0.11.7+) avoids full session-list polling.
-- Active subagent IDs (0.13+) drive the peek.
+- `subagent.summary` avoids full session-list polling.
+- Active subagent IDs drive the peek.
 - `history.pagination` backs `Ctrl+R`/`/history`.
 - Lifecycle capabilities are advertised only when supported:
   `session.fork`, `session.archive`, `session.pin`, `session.presets`.
 - Missing capability is reported as unsupported, not a route failure.
 - DSH has no Session deletion; archive is the supported end state.
-- Subagent control requires `ctx.subagents.prompt`/`interruptByParent`.
+- Subagent control requires `ctx.subagents.prompt`/`interrupt`.
 - `goal.complete` is advertised only when `GoalService.complete` exists.

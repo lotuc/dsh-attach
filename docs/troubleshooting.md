@@ -35,9 +35,7 @@ jq '{pid, profile, socketPath, pluginVersion, protocol}' \
 | TUI approval but Web popup remains | Late/old ownership; restart Host and dismiss the Web popup. |
 | Question stays after `Esc` | Another client may answer it; use `s` to skip. |
 | Composer unresponsive | Close panel with `Esc`; try `/quit`; test `DSH_ATTACH_NO_MOUSE=1`. |
-| `Host plugin ... older than 0.10.0` | Reload the updated Host plugin. |
 | Missing Host commands | Host route needs reload; local commands work. |
-| Subagent history fails | Requires Host plugin 0.10.0+. |
 | No sessions in picker | Blank sessions are hidden; use `--list --all`. |
 | `command not found` | Add profile `.bin` to `PATH` or call the shim directly. |
 | `Permission denied` | Same user and `DSH_HOME` required. |
@@ -98,9 +96,9 @@ command).
 
 ## Late attach
 
-A terminal attaching while an approval/question is pending receives a replay on
-Host plugin 0.8.0+. If Web already answered, no panel appears. Multiple TUIs
-receive the request; the first answer wins.
+A terminal attaching while an approval/question is pending receives a replay.
+If Web already answered, no panel appears. Multiple TUIs receive the request;
+the first answer wins.
 
 ## Focus and mouse
 

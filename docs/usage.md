@@ -494,8 +494,7 @@ rejects `--cache-root @cwd`.
 
 `--list` prints `ID`, `AGE`, `STATE`, `CWD`, and `TITLE`; subagent Sessions are
 hidden unless `--all` is used. `STATE` is `approval`, `question`, `plan`, `running`,
-`done`, `failed`, `blank`, or `idle`; older Hosts report only `running`,
-`blank`, and `idle`. `--list --json` prints one object with the same filtering
+`done`, `failed`, `blank`, or `idle`. `--list --json` prints one object with the same filtering
 and newest-first order, but no truncation:
 
 ```sh
@@ -532,8 +531,7 @@ dsh-attach --list --json --all
 see either kind of request, and `pendingComplete` is false when it sees some but
 not all of them. `lastTurn` is the latest completed turn the Host observed
 (`{turn, at, failed}`); `unread` means it ended since the terminal last opened
-or acknowledged the Session. On older Hosts `pendingKnown` is false and
-`pending`/`lastTurn` are null.
+or acknowledged the Session.
 
 ## Turn folding
 
@@ -795,8 +793,7 @@ Edit `auto-approve.toml` for mode, policy, full-access, and limits; it reloads
 within 2 seconds.
 
 `/approvals suggest` asks the model for a rule based on the last approval; it is
-saved only after `y` confirmation. Late attach replays pending requests on
-Host 0.8.0+.
+saved only after `y` confirmation. Late attach replays pending requests.
 
 ### Session rules and writable roots
 

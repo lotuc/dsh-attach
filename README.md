@@ -230,9 +230,8 @@ See [Security](docs/security.md).
 - In `--ssh`/`--remote` mode `/desktop` is disabled and local `HERDR_*`
   variables are not forwarded; the remote Host is not auto-started.
 - Loaded history defaults to 300 messages; paging reads further back.
-- The Sessions board's pending/unread status needs a Host with the
-  `session.status` capability; older Hosts show running/idle only. Read marks
-  live in Host memory and reset when the Host restarts; attach clients share
+- The Sessions board's pending/unread status uses the Host's `session.status`
+  capability. Read marks live in Host memory and reset when the Host restarts; attach clients share
   them, but a completion acknowledged only in the Web UI can still show as
   `Finished` in a terminal until that Session is opened there.
 

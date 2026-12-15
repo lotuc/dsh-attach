@@ -21,23 +21,22 @@ process once and polls for its descriptor.
 address, `assistantStream: true`, and a message limit. The server pumps
 snapshots/events/stream frames; reopening replaces the stream; closing aborts it.
 
-Older history uses:
+Older history uses `sessionController.events`:
 
 ```js
 sessionController.events({ address, beforeSeq, maxMessages }, timeout)
-// => { cursor, records, hasMore }
+// the bridge returns { records, hasMore }
 ```
 
 `records` is chronological. The client uses the oldest rendered sequence as the
-next cursor, so trimmed rows can be refetched. `events` is preferred; older
-Hosts expose `page`.
+next `beforeSeq`, so trimmed rows can be refetched.
 
 ### Lifecycle
 
 - `session.fork` → `sessionController.fork`.
 - `session.archive/unarchive`, `pin/unpin` → workspace controller.
 - `session.presets` → Agent-preset registry (broken entries stay visible).
-- Capabilities are advertised only when the service exists.
+- Lifecycle capabilities are advertised only when the service exists.
 - DSH has no Session deletion; archive is the end state.
 
 ### Interactive routing
@@ -94,7 +93,7 @@ Client notifications: `frame`, `session.error`, `approval`, `question`,
 | `session.archive` / `unarchive` / `pin` / `unpin` | Workspace lifecycle. |
 | `session.markRead` | Acknowledge the followed Session's latest completed turn. |
 | `session.presets` | Agent-preset roster. |
-| `session.selectModelOnly` / `model.setDefault` / `model.catalog` | Session-only model, default model, catalog. `session.selectModel` remains the legacy combined route. |
+| `session.selectModelOnly` / `model.setDefault` / `model.catalog` | Session-only model, default model, catalog. |
 | `commands.list` / `execute` | Host slash commands. |
 | `btw.ask` | Detached side question; no tools, no session write. |
 | `skill.list` / `skill.get` | Skills. |
