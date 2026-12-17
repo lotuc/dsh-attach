@@ -1850,3 +1850,52 @@ test('protocol helpers project tools, content, modes, and models', () => {
 
   assert.equal(new AcpError('x').code, -32603);
 });
+
+test('ACP refreshes permission catalog on permission-catalog-changed and retries transient failures', async () => {
+  let attempt = 0;
+  const io = start({
+    handlers: {
+      'permission.catalog': () => {
+        attempt += 1;
+        if (attempt === 1) throw new Error('temporary failure');
+        if (attempt === 2) {
+          return {
+            supported: true,
+            catalog: {
+              options: [{ value: 'workspace-write', name: 'Workspace' }],
+              defaultOptions: [{ value: 'workspace-write', name: 'Workspace' }],
+              defaultPreset: 'workspace-write',
+            },
+          };
+        }
+        return {
+          supported: true,
+          catalog: {
+            options: [
+              { value: 'workspace-write', name: 'Workspace' },
+              { value: 'auto', name: 'Auto' },
+            ],
+            defaultOptions: [{ value: 'workspace-write', name: 'Workspace' }],
+            defaultPreset: 'workspace-write',
+          },
+        };
+      },
+    },
+  });
+  try {
+    // First call hits a transient error and yields empty modes without caching the error.
+    const first = await io.call('session/new', { cwd: '/work' }).result;
+    assert.deepEqual(first.response.result.modes.availableModes, []);
+    // Next call retries and succeeds.
+    const rejected = await io.call('session/set_mode', { sessionId: 's1', modeId: 'auto' }).result;
+    assert.equal(rejected.response.error.code, -32602);
+    // Live catalog change invalidates the cache so newly registered `auto` is accepted.
+    const control = io.created.find((entry) => entry.kind === 'control').client;
+    control.emit('permission-catalog-changed', { type: 'permission.catalog-changed' });
+    const accepted = await io.call('session/set_mode', { sessionId: 's1', modeId: 'auto' }).result;
+    assert.deepEqual(accepted.response.result, {});
+    assert.equal(attempt, 3);
+  } finally {
+    await io.stop();
+  }
+});
