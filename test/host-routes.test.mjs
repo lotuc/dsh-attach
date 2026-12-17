@@ -610,3 +610,43 @@ test('subagent routes work on a Host that only exposes listDescendants', async (
     assert.equal(children.items[0].parentActive, true);
   });
 });
+
+test('session.open clamps optional maxMessages and caches session.list/subagent.summary', async () => {
+  await withAttachHost(async ({ client, services, calls }) => {
+    await client.request('session.open', { sessionId: 's1', maxMessages: 20 });
+    let follow = calls.filter((call) => call[0] === 'session.follow').at(-1)[1];
+    assert.equal(follow.maxMessages, 20);
+
+    await client.request('session.open', { sessionId: 's1', maxMessages: 9999 });
+    follow = calls.filter((call) => call[0] === 'session.follow').at(-1)[1];
+    assert.equal(follow.maxMessages, 300);
+
+    const beforeList = calls.filter((call) => call[0] === 'session.list').length;
+    await Promise.all([
+      client.request('session.list'),
+      client.request('session.list'),
+      client.request('subagent.summary', { sessionId: 's1' }),
+    ]);
+    assert.equal(
+      calls.filter((call) => call[0] === 'session.list').length - beforeList,
+      1,
+      'concurrent and back-to-back list/summary calls share one scan within the TTL',
+    );
+
+    // Session mutation invalidates the list cache immediately.
+    await client.request('session.rename', { title: 'Updated' });
+    await client.request('session.list');
+    assert.equal(calls.filter((call) => call[0] === 'session.list').length - beforeList, 2);
+
+    // O(1) fast path when the live session has an empty subagentCatalog projection.
+    services.sessionProjections = {
+      getProjections: (_session, keys) => (
+        keys.includes('subagentCatalog') ? { values: { subagentCatalog: [] } } : { values: {} }
+      ),
+    };
+    const beforeFast = calls.filter((call) => call[0] === 'session.list').length;
+    const empty = await client.request('subagent.summary', { sessionId: 's1' });
+    assert.deepEqual(empty, { supported: true, total: 0, running: 0, active: [] });
+    assert.equal(calls.filter((call) => call[0] === 'session.list').length, beforeFast);
+  });
+});

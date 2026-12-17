@@ -157,7 +157,7 @@ test('fork, archive, pin and preset routes target the followed session', async (
 });
 
 test('subagent catalog routes summarize, list and degrade', async () => {
-  await withAttachHost(async ({ client, services, state, calls }) => {
+  await withAttachHost(async ({ client, server, services, state, calls }) => {
     await expectRouteError(client.request('subagent.summary', {}), 'attach/bad-request', /sessionId is required/u);
     state.sessionItems = [
       { sessionId: 's1', running: true, projections: { values: { title: 'Root' } } },
@@ -195,6 +195,7 @@ test('subagent catalog routes summarize, list and degrade', async () => {
       running: true,
       projections: { values: { title: 'Third child' } },
     });
+    server.invalidateSessionListCache();
     const listDescendants = services.subagents.listDescendants;
     services.subagents.listDescendants = async () => {
       throw new Error('catalog unavailable');
