@@ -10,7 +10,7 @@
  * `change(sessionId, operation)`, `add(sessionId, tags)`,
  * `remove(sessionId, tags)`, `set(sessionId, tags)`, or `get(sessionId)`.
  */
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -46,6 +46,9 @@ function stateFile() {
   return join(dshHome(), 'session-organizer', 'state.json');
 }
 
+/** Cached normalized document keyed by path + inode/mtime/size. */
+let cachedDoc = null;
+
 /**
  * Read the document and whether it predates the tags-only shape. A file that
  * cannot be parsed, is not an object, or declares an unknown future version is
@@ -55,11 +58,31 @@ function stateFile() {
  */
 async function readDocument() {
   const file = stateFile();
+  let info;
+  try {
+    info = await stat(file);
+  } catch (error) {
+    if (error !== null && typeof error === 'object' && error.code === 'ENOENT') {
+      cachedDoc = null;
+      return { state: emptyState(), migrated: false };
+    }
+    throw error;
+  }
+  if (
+    cachedDoc !== null
+    && cachedDoc.file === file
+    && cachedDoc.mtimeMs === info.mtimeMs
+    && cachedDoc.size === info.size
+    && cachedDoc.ino === info.ino
+  ) {
+    return cachedDoc.document;
+  }
   let text;
   try {
     text = await readFile(file, 'utf8');
   } catch (error) {
     if (error !== null && typeof error === 'object' && error.code === 'ENOENT') {
+      cachedDoc = null;
       return { state: emptyState(), migrated: false };
     }
     throw error;
@@ -70,17 +93,27 @@ async function readDocument() {
   } catch {
     // Keep the unreadable file instead of silently overwriting it on the next
     // write; the caller starts from an empty document.
+    cachedDoc = null;
     await rename(file, `${file}.bad-${Date.now()}`);
     return { state: emptyState(), migrated: false };
   }
   if (!isObject(raw) || (raw.version !== undefined && raw.version !== 1 && raw.version !== 2)) {
     // A JSON value of the wrong shape or a future version must not be
     // normalized away and then overwritten by the next write.
+    cachedDoc = null;
     await rename(file, `${file}.bad-${Date.now()}`);
     return { state: emptyState(), migrated: false };
   }
   const migrated = isLegacyState(raw);
-  return { state: normalizeState(raw), migrated };
+  const document = { state: normalizeState(raw), migrated };
+  cachedDoc = {
+    file,
+    mtimeMs: info.mtimeMs,
+    size: info.size,
+    ino: info.ino,
+    document,
+  };
+  return document;
 }
 
 /**
@@ -104,6 +137,18 @@ async function writeState(state) {
   const temporary = `${file}.${process.pid}.${Date.now()}.tmp`;
   await writeFile(temporary, text, { mode: 0o600 });
   await rename(temporary, file);
+  try {
+    const info = await stat(file);
+    cachedDoc = {
+      file,
+      mtimeMs: info.mtimeMs,
+      size: info.size,
+      ino: info.ino,
+      document: { state, migrated: false },
+    };
+  } catch {
+    cachedDoc = null;
+  }
 }
 
 /** Serialize read-modify-write operations so two callers cannot drop a tag. */

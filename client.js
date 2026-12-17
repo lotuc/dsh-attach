@@ -7,7 +7,7 @@
 window.__ModuleLoader__.load({
   id: 'dsh-attach',
   factory() {
-    const POLL_MS = 500;
+    const POLL_MS = 2_000;
     const RETRY_MS = 200;
     const WAIT_MS = 10_000;
 
@@ -112,8 +112,16 @@ window.__ModuleLoader__.load({
         let pollTimer = null;
         let cancelSelection = null;
         let polling = false;
+        const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+        const schedulePoll = () => {
+          if (stopped || pollTimer !== null || isHidden()) return;
+          pollTimer = window.setTimeout(poll, POLL_MS);
+        };
         const poll = async () => {
-          pollTimer = null;
+          if (pollTimer !== null) {
+            window.clearTimeout(pollTimer);
+            pollTimer = null;
+          }
           if (stopped || polling) return;
           polling = true;
           try {
@@ -129,14 +137,31 @@ window.__ModuleLoader__.load({
             // The Host may not be listening yet, or the bridge is disabled.
           } finally {
             polling = false;
-            if (!stopped) pollTimer = window.setTimeout(poll, POLL_MS);
+            schedulePoll();
           }
         };
+        const wake = () => {
+          if (stopped || isHidden()) return;
+          void poll();
+        };
         ctx.effect(() => {
-          poll();
+          if (typeof window.addEventListener === 'function') {
+            window.addEventListener('focus', wake);
+          }
+          if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+            document.addEventListener('visibilitychange', wake);
+          }
+          if (!isHidden()) void poll();
           return () => {
             stopped = true;
             if (pollTimer !== null) window.clearTimeout(pollTimer);
+            pollTimer = null;
+            if (typeof window.removeEventListener === 'function') {
+              window.removeEventListener('focus', wake);
+            }
+            if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+              document.removeEventListener('visibilitychange', wake);
+            }
             cancelSelection?.();
           };
         }, 'dsh-attach: desktop focus bridge');
