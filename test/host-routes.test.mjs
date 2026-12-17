@@ -61,6 +61,7 @@ test('session lifecycle routes round-trip through the socket', async () => {
     const follow = calls.find((call) => call[0] === 'session.follow');
     assert.deepEqual(follow[1].address, { kind: 'session', sessionId: 's1' });
     assert.equal(follow[1].maxMessages, 300);
+    assert.equal(follow[1].activate, true, 'ordinary session.open activates the cold Agent');
 
     const prompted = await client.request('session.prompt', { text: 'hello', mode: 'steer' });
     assert.equal(prompted.accepted, true);
@@ -232,10 +233,12 @@ test('session.open replaces env and reports a failed follow pump', async () => {
       childSessionId: 'child',
       mode: 'one-shot',
     });
+    assert.equal(subagentFollow.activate, undefined, 'subagent follow stays passive');
 
     await client.request('session.open', { sessionId: 'child2', parentSessionId: '', mode: 'bogus' });
     const plainFollow = calls.filter((call) => call[0] === 'session.follow').at(-1)[1];
     assert.deepEqual(plainFollow.address, { kind: 'session', sessionId: 'child2' });
+    assert.equal(plainFollow.activate, true, 'empty parentSessionId is an ordinary open');
 
     state.followError = Object.assign(new Error('follow failed'), { code: 'session/follow-failed' });
     const errorSeen = once(client, 'session-error');
