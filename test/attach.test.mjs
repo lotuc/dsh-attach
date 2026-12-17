@@ -204,8 +204,12 @@ function createFixture(home) {
       if (state.subagentPromptError !== null) throw state.subagentPromptError;
       return { messageId: 'message-1' };
     },
+    interruptByUser(childId) {
+      state.subagentInterruptCalls.push({ method: 'interruptByUser', childId });
+      return { accepted: true };
+    },
     interrupt(childId, options) {
-      state.subagentInterruptCalls.push({ childId, options });
+      state.subagentInterruptCalls.push({ method: 'interrupt', childId, options });
       return { accepted: true };
     },
   };
@@ -1073,9 +1077,9 @@ test('continues a continuable child through the addressed prompt route', async (
     assert.deepEqual(value, { supported: true, accepted: true, messageId: 'message-1' });
     assert.equal(host.state.subagentPromptCalls.length, 1);
     const request = host.state.subagentPromptCalls[0];
-    assert.equal(request.parentSessionId, 's1');
+    assert.equal('parentSessionId' in request, false);
+    assert.equal('mode' in request, false);
     assert.equal(request.childSessionId, 'child-1');
-    assert.equal(request.mode, 'continuable');
     assert.equal(request.delivery, 'queue');
     assert.deepEqual(request.content, [{ type: 'text', text: 'keep going' }]);
     assert.equal(typeof request.requestId, 'string');
@@ -1126,9 +1130,11 @@ test('rejects continuation of a non-continuable or foreign subagent', async () =
       client.request('subagent.continue', { childId: 'child-1', text: '  ' }),
       (error) => error.code === 'attach/bad-request',
     );
-    await assert.rejects(
-      client.request('subagent.interrupt', { childId: 'other-child' }),
-      (error) => error.code === 'attach/not-found',
+    // Interruption is the 0.3 user authority: an absent target is a no-op and
+    // no catalog lookup runs, so a foreign id does not fail.
+    assert.deepEqual(
+      await client.request('subagent.interrupt', { childId: 'other-child' }),
+      { supported: true, accepted: true },
     );
   } finally {
     client.close();
@@ -1137,7 +1143,7 @@ test('rejects continuation of a non-continuable or foreign subagent', async () =
   }
 });
 
-test('reports a missing parent for continuation and accepts interrupt', async () => {
+test('continues through a cold direct parent and interrupts by child id', async () => {
   const home = await mkdtemp(join(tmpdir(), 'dsh-attach-test-'));
   const host = await makeServer(home);
   const client = new AttachClient();
@@ -1153,16 +1159,22 @@ test('reports a missing parent for continuation and accepts interrupt', async ()
       activity: 'running',
       label: 'Reviewer',
     }];
-    await assert.rejects(
-      client.request('subagent.continue', { childId: 'child-1', text: 'hello' }),
-      (error) => error.code === 'subagent/parent-unavailable',
-    );
+    const continued = await client.request('subagent.continue', { childId: 'child-1', text: 'hello' });
+    assert.deepEqual(continued, { supported: true, accepted: true, messageId: 'message-1' });
+    const promptCall = host.state.subagentPromptCalls.at(-1);
+    assert.equal(promptCall.childSessionId, 'child-1');
+    assert.equal(promptCall.delivery, 'queue');
+    assert.deepEqual(promptCall.content, [{ type: 'text', text: 'hello' }]);
+    assert.equal(typeof promptCall.requestId, 'string');
+    assert.equal(typeof promptCall.clientTimeZone, 'string');
+    assert.equal('parentSessionId' in promptCall, false);
+    assert.equal('mode' in promptCall, false);
 
     const stopped = await client.request('subagent.interrupt', { childId: 'child-1' });
     assert.deepEqual(stopped, { supported: true, accepted: true });
     assert.deepEqual(host.state.subagentInterruptCalls, [{
+      method: 'interruptByUser',
       childId: 'child-1',
-      options: { kind: 'user', parentSessionId: 'offline-parent' },
     }]);
   } finally {
     client.close();
@@ -1171,21 +1183,18 @@ test('reports a missing parent for continuation and accepts interrupt', async ()
   }
 });
 
-test('interrupts the currently viewed subagent with its durable parent address', async () => {
+test('interrupts the currently viewed subagent without a parent address', async () => {
   const home = await mkdtemp(join(tmpdir(), 'dsh-attach-test-'));
   const host = await makeServer(home);
   const client = new AttachClient();
   try {
     await client.connect({ timeoutMs: 2000 });
     await client.request('session.open', { sessionId: 'child-1', parentSessionId: 's1', mode: 'continuable' });
-    const value = await client.request('subagent.interrupt', {
-      childId: 'child-1',
-      parentSessionId: 's1',
-    });
+    const value = await client.request('subagent.interrupt', { childId: 'child-1' });
     assert.deepEqual(value, { supported: true, accepted: true });
     assert.deepEqual(host.state.subagentInterruptCalls, [{
+      method: 'interruptByUser',
       childId: 'child-1',
-      options: { kind: 'user', parentSessionId: 's1' },
     }]);
   } finally {
     client.close();
@@ -1204,6 +1213,7 @@ test('reports unsupported subagent control when the runtime lacks the methods', 
     const runtime = host.ctx.get('subagents');
     runtime.prompt = undefined;
     runtime.interrupt = undefined;
+    runtime.interruptByUser = undefined;
 
     const described = await client.request('host.describe');
     assert.equal(described.host.capabilities.includes('subagent.continue'), false);

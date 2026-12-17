@@ -90,9 +90,10 @@ test('marks continue and stop availability from the Host catalog', () => {
   assert.match(byId.get('running').description, /c continue · x stop/);
   assert.equal(byId.get('one-shot').canContinue, false);
   assert.equal(byId.get('one-shot').canInterrupt, true);
-  assert.equal(byId.get('orphan').canContinue, false);
+  assert.equal(byId.get('orphan').canContinue, true, 'a cold direct parent no longer blocks continuation');
   assert.equal(byId.get('orphan').canInterrupt, false);
-  assert.match(byId.get('orphan').description, /parent offline/);
+  assert.match(byId.get('orphan').description, /c continue/);
+  assert.doesNotMatch(byId.get('orphan').description, /parent offline/);
   assert.equal(byId.get('orphan').plainLabel, 'Orphan');
 });
 

@@ -284,6 +284,10 @@ export function createHostFixture() {
       calls.push(['subagents.prompt', request]);
       return { messageId: 'message-1' };
     },
+    interruptByUser(childId) {
+      calls.push(['subagents.interruptByUser', childId]);
+      return { accepted: true };
+    },
     interrupt(childId, options) {
       calls.push(['subagents.interrupt', childId, options]);
       return { accepted: true };

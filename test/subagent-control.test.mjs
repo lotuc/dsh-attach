@@ -28,6 +28,14 @@ test('detects host control methods from the DSH 0.3 runtime shape', () => {
   assert.deepEqual(hostControlCapabilities({
     listDescendants() {},
     prompt() {},
+    interruptByUser() {},
+  }), {
+    continue: true,
+    interrupt: true,
+  });
+  assert.deepEqual(hostControlCapabilities({
+    listDescendants() {},
+    prompt() {},
     interruptByParent() {},
   }), {
     continue: true,
@@ -43,7 +51,7 @@ test('detects host control methods from the DSH 0.3 runtime shape', () => {
   });
   assert.deepEqual(hostControlCapabilities({ prompt() {}, interrupt() {} }), {
     continue: false,
-    interrupt: false,
+    interrupt: true,
   });
   assert.deepEqual(hostControlCapabilities({ listDescendants() {} }), {
     continue: false,
@@ -80,7 +88,7 @@ test('annotates rows with continue and interrupt availability', () => {
     false,
   );
   assert.equal(orphan.parentActive, false);
-  assert.equal(orphan.canContinue, false);
+  assert.equal(orphan.canContinue, true, 'a cold direct parent no longer blocks continuation');
   assert.equal(orphan.canInterrupt, false);
 
   const oneShot = controlSubagentRow(
@@ -125,7 +133,7 @@ test('translates control failures and explains unavailable actions', () => {
   );
   assert.match(
     subagentControlUnavailable({ mode: 'continuable', canContinue: false, parentActive: false }, 'continue', host),
-    /parent is not live/,
+    /cannot accept a follow-up right now/,
   );
   assert.match(
     subagentControlUnavailable({ mode: 'continuable', canContinue: false, parentActive: true, running: true }, 'continue', { continue: false }),

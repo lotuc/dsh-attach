@@ -753,7 +753,7 @@ test('continues and interrupts a subagent through commands and the picker', asyn
     assert.equal(client.control.filter((entry) => entry[0] === 'interrupt').length, 0);
     app.modals.get('subagentConfirm').component.handleInput('y');
     await wait(80);
-    assert.deepEqual(client.control.at(-1), ['interrupt', { childId: 'child-1', parentSessionId: 's1' }]);
+    assert.deepEqual(client.control.at(-1), ['interrupt', { childId: 'child-1' }]);
     assert.equal(app.modals.has('subagentConfirm'), false);
 
     app.editor.setText('/subagent interrupt child-1');

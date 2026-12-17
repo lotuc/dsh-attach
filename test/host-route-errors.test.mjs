@@ -237,10 +237,10 @@ test('subagent continuation and interruption map runtime failures', async () => 
 
     const runtime = services.subagents;
     const originalPrompt = runtime.prompt;
-    const originalInterrupt = runtime.interrupt;
+    const originalInterruptByUser = runtime.interruptByUser;
     services.subagents = { ...runtime, prompt: undefined };
     assert.equal((await client.request('subagent.continue', { childId: 'child-1', text: 'go' })).supported, false);
-    services.subagents = { ...runtime, interrupt: undefined };
+    services.subagents = { ...runtime, interrupt: undefined, interruptByUser: undefined };
     assert.equal((await client.request('subagent.interrupt', { childId: 'child-1' })).supported, false);
     services.subagents = runtime;
 
@@ -254,12 +254,15 @@ test('subagent continuation and interruption map runtime failures', async () => 
       'subagent/not-resumable',
       /continuable/u,
     );
-    state.subagentRows = [{ kind: 'child', id: 'child-1', parentId: 'offline-parent', mode: 'continuable' }];
-    await expectRouteError(
-      client.request('subagent.continue', { childId: 'child-1', text: 'go' }),
-      'subagent/parent-unavailable',
-      /parent is not live/u,
-    );
+
+    // A cold direct parent no longer blocks continuation: the 0.3 manager
+    // resumes the child under its live tree root.
+    state.subagentRows = [{ kind: 'child', id: 'child-1', parentId: 'offline-parent', mode: 'continuable', activity: 'inactive' }];
+    assert.deepEqual(await client.request('subagent.continue', { childId: 'child-1', text: 'resume' }), {
+      supported: true,
+      accepted: true,
+      messageId: 'message-1',
+    });
 
     state.subagentRows = [
       { kind: 'child', id: 'child-1', parentId: 's1', depth: 1, mode: 'continuable', activity: 'running' },
@@ -271,9 +274,9 @@ test('subagent continuation and interruption map runtime failures', async () => 
     });
     assert.deepEqual(continued, { supported: true, accepted: true, messageId: 'message-1' });
     const prompt = calls.filter((call) => call[0] === 'subagents.prompt').at(-1)[1];
-    assert.equal(prompt.parentSessionId, 's1');
+    assert.equal('parentSessionId' in prompt, false, '0.3 prompt drops parentSessionId');
+    assert.equal('mode' in prompt, false, '0.3 prompt drops mode');
     assert.equal(prompt.childSessionId, 'child-1');
-    assert.equal(prompt.mode, 'continuable');
     assert.equal(prompt.delivery, 'steer');
     assert.deepEqual(prompt.content, [{ type: 'text', text: 'keep going' }]);
     assert.equal(typeof prompt.requestId, 'string');
@@ -316,14 +319,26 @@ test('subagent continuation and interruption map runtime failures', async () => 
     }
     services.subagents.prompt = originalPrompt;
 
+    // Interrupt is the 0.3 user authority, addressed by child id only.
     const interrupted = await client.request('subagent.interrupt', { childId: 'child-1' });
     assert.deepEqual(interrupted, { supported: true, accepted: true });
+    assert.deepEqual(calls.filter((call) => call[0] === 'subagents.interruptByUser').at(-1).slice(1), [
+      'child-1',
+    ]);
+    assert.equal(calls.some((call) => call[0] === 'subagents.interrupt'), false, 'interruptByUser is preferred');
+
+    // Without the Remote face, the trusted-host primitive is `interrupt` under
+    // the user authority.
+    const withoutRemote = { ...runtime, interruptByUser: undefined };
+    services.subagents = withoutRemote;
+    await client.request('subagent.interrupt', { childId: 'child-1' });
     assert.deepEqual(calls.filter((call) => call[0] === 'subagents.interrupt').at(-1).slice(1), [
       'child-1',
-      { kind: 'user', parentSessionId: 's1' },
+      { kind: 'user' },
     ]);
+    services.subagents = runtime;
 
-    services.subagents.interrupt = () => {
+    services.subagents.interruptByUser = () => {
       throw Object.assign(new Error('not authorized'), { code: 'UNAUTHORIZED' });
     };
     await expectRouteError(
@@ -332,55 +347,25 @@ test('subagent continuation and interruption map runtime failures', async () => 
       /does not authorize/u,
     );
 
-    services.subagents.interrupt = () => {
+    services.subagents.interruptByUser = () => {
       throw Object.assign(new Error('stop failed'), { code: 'CANCELLED' });
     };
     await expectRouteError(client.request('subagent.interrupt', { childId: 'child-1' }), 'gateway/cancelled');
-    services.subagents.interrupt = originalInterrupt;
+    services.subagents.interruptByUser = originalInterruptByUser;
 
+    // Interruption addresses the child id directly: an absent target is an
+    // accepted no-op and no catalog lookup runs.
     state.subagentRows = [];
-    await expectRouteError(client.request('subagent.interrupt', { childId: 'missing' }), 'attach/not-found');
+    assert.deepEqual(await client.request('subagent.interrupt', { childId: 'missing' }), {
+      supported: true,
+      accepted: true,
+    });
     await expectRouteError(
       client.request('subagent.continue', { childId: 'missing', text: 'go' }),
       'attach/not-found',
     );
 
-    state.subagentRows = [
-      { kind: 'child', id: 'child-1', parentId: 's1', depth: 1, mode: 'continuable', activity: 'running' },
-    ];
-    await client.request('session.open', { sessionId: 'child-1', parentSessionId: 's1', mode: 'continuable' });
-    assert.deepEqual(
-      await client.request('subagent.interrupt', { childId: 'child-1', parentSessionId: 's1' }),
-      { supported: true, accepted: true },
-    );
-    assert.deepEqual(calls.filter((call) => call[0] === 'subagents.interrupt').at(-1).slice(1), [
-      'child-1',
-      { kind: 'user', parentSessionId: 's1' },
-    ]);
-
-    state.sessionItems = [
-      {
-        sessionId: 'child-1',
-        parentSessionId: 's1',
-        origin: 'subagent',
-        running: true,
-        projections: { values: { title: 'Child' } },
-      },
-    ];
-    await client.request('session.open', { sessionId: 'child-1' });
-    assert.deepEqual(await client.request('subagent.interrupt', { childId: 'child-1' }), {
-      supported: true,
-      accepted: true,
-    });
-    assert.equal(calls.filter((call) => call[0] === 'session.list').length > 0, true);
-
-    state.sessionItems = [{ sessionId: 's1', running: true }];
-    await expectRouteError(
-      client.request('subagent.interrupt', { childId: 'child-1' }),
-      'attach/bad-request',
-      /parentSessionId is required/u,
-    );
-
+    // Continuation still needs descendant discovery; interruption does not.
     let catalogReads = 0;
     services.subagents = {
       get listDescendants() {
@@ -388,7 +373,7 @@ test('subagent continuation and interruption map runtime failures', async () => 
         return catalogReads === 1 ? async () => [] : undefined;
       },
       prompt: async () => ({ messageId: 'unused' }),
-      interrupt: () => ({ accepted: true }),
+      interruptByUser: () => ({ accepted: true }),
     };
     catalogReads = 0;
     await expectRouteError(
@@ -396,12 +381,10 @@ test('subagent continuation and interruption map runtime failures', async () => 
       'subagent/control-unavailable',
       /cannot enumerate subagent lineage/u,
     );
-    catalogReads = 0;
-    await expectRouteError(
-      client.request('subagent.interrupt', { childId: 'other-child' }),
-      'subagent/control-unavailable',
-      /cannot enumerate subagent lineage/u,
-    );
+    assert.deepEqual(await client.request('subagent.interrupt', { childId: 'child-1' }), {
+      supported: true,
+      accepted: true,
+    });
 
     catalogReads = 0;
     services.subagents = {
@@ -413,7 +396,7 @@ test('subagent continuation and interruption map runtime failures', async () => 
         };
       },
       prompt: async () => ({ messageId: 'unused' }),
-      interrupt: () => ({ accepted: true }),
+      interruptByUser: () => ({ accepted: true }),
     };
     await expectRouteError(
       client.request('subagent.continue', { childId: 'child-1', text: 'go' }),
@@ -423,7 +406,7 @@ test('subagent continuation and interruption map runtime failures', async () => 
 
     services.subagents = { ...runtime, listDescendants: undefined };
     assert.equal((await client.request('subagent.continue', { childId: 'child-1', text: 'go' })).supported, false);
-    assert.equal((await client.request('subagent.interrupt', { childId: 'child-1' })).supported, false);
+    assert.equal((await client.request('subagent.interrupt', { childId: 'child-1' })).supported, true);
   });
 });
 
