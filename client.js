@@ -1,12 +1,12 @@
 // dsh-attach Web/Desktop client half.
 //
 // The TUI writes a one-shot focus request and raises the window with
-// `dsh://open`. This bundle polls the loopback bridge and selects the exact
-// session through the harness's `uiWorkspace.openSession` seam.
+// `dsh://open`. This bundle polls the authenticated `/dsh-attach/focus`
+// webServer route and selects the exact session through the harness's
+// `uiWorkspace.openSession` seam.
 window.__ModuleLoader__.load({
   id: 'dsh-attach',
   factory() {
-    const PORT = 39765;
     const POLL_MS = 500;
     const RETRY_MS = 200;
     const WAIT_MS = 10_000;
@@ -117,7 +117,7 @@ window.__ModuleLoader__.load({
           if (stopped || polling) return;
           polling = true;
           try {
-            const response = await fetch(`http://127.0.0.1:${PORT}/focus`, { cache: 'no-store' });
+            const response = await fetch('/dsh-attach/focus', { cache: 'no-store' });
             if (response.ok) {
               const value = await response.json();
               if (typeof value?.sessionId === 'string' && value.sessionId !== '') {

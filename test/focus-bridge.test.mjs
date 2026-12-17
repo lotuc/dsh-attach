@@ -5,8 +5,9 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import {
+  FOCUS_PATH,
   FOCUS_TTL_MS,
-  startFocusBridge,
+  serveFocus,
   takeFocusRequest,
   writeFocusRequest,
 } from '../lib/host/focus-bridge.js';
@@ -25,24 +26,43 @@ test('writes and consumes one unexpired focus request', () => {
   }
 });
 
-test('serves the pending request over loopback HTTP', async () => {
+function mockResponse() {
+  const out = { statusCode: null, headers: {}, body: '' };
+  return {
+    out,
+    writeHead(statusCode, headers = {}) {
+      out.statusCode = statusCode;
+      out.headers = Object.fromEntries(Object.entries(headers).map(([key, value]) => [key.toLowerCase(), value]));
+    },
+    end(body = '') {
+      out.body = String(body);
+    },
+  };
+}
+
+test('serves the pending request without a CORS wildcard or extra listener', () => {
   const home = mkdtempSync(join(tmpdir(), 'dsh-focus-http-'));
-  const bridge = startFocusBridge({ home, port: 0 });
   try {
-    await new Promise((resolve) => {
-      if (bridge.server.listening) resolve();
-      else bridge.server.once('listening', resolve);
-    });
+    assert.equal(FOCUS_PATH, '/dsh-attach/focus');
     writeFocusRequest('s3', { home });
-    const port = bridge.server.address().port;
-    const first = await fetch(`http://127.0.0.1:${port}/focus`);
-    assert.equal(first.status, 200);
-    assert.equal(first.headers.get('access-control-allow-origin'), '*');
-    assert.deepEqual(await first.json(), { sessionId: 's3' });
-    assert.deepEqual(await (await fetch(`http://127.0.0.1:${port}/focus`)).json(), {});
-    assert.equal((await fetch(`http://127.0.0.1:${port}/other`)).status, 404);
+
+    const first = mockResponse();
+    serveFocus({ method: 'GET' }, first, { home });
+    assert.equal(first.out.statusCode, 200);
+    assert.equal(first.out.headers['content-type'], 'application/json');
+    assert.equal(first.out.headers['cache-control'], 'no-store');
+    assert.equal(first.out.headers['access-control-allow-origin'], undefined);
+    assert.deepEqual(JSON.parse(first.out.body), { sessionId: 's3' });
+
+    const consumed = mockResponse();
+    serveFocus({ method: 'GET' }, consumed, { home });
+    assert.deepEqual(JSON.parse(consumed.out.body), {});
+
+    const method = mockResponse();
+    serveFocus({ method: 'POST' }, method, { home });
+    assert.equal(method.out.statusCode, 405);
+    assert.equal(method.out.headers.allow, 'GET');
   } finally {
-    await bridge.close();
     rmSync(home, { recursive: true, force: true });
   }
 });

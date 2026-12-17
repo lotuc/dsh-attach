@@ -741,15 +741,15 @@ the loaded transcript. Cancel a running turn before rewinding.
 ## Desktop focus
 
 `/desktop` raises DSH Desktop and selects the current session by id. The TUI
-writes one request to a loopback bridge and opens `dsh://open`; the web client
-half bundled with `dsh-attach` polls the bridge and calls the harness's
-`uiWorkspace.openSession()`. The session id is never passed through the `dsh`
-protocol. In `--ssh` mode `/desktop` is disabled: the remote session cannot
-focus the local DSH Desktop.
+writes one request file and opens `dsh://open`; the web client half bundled
+with `dsh-attach` polls the authenticated `/dsh-attach/focus` route on DSH's
+own web server and calls the harness's `uiWorkspace.openSession()`. The session
+id is never passed through the `dsh` protocol. In `--ssh` mode `/desktop` is
+disabled: the remote session cannot focus the local DSH Desktop.
 
-The bridge listens on `127.0.0.1:39765`; requests expire after 30 seconds. The
-web client half loads only in the Web/Desktop client, so restart DSH Desktop once
-after installing this version. No Accessibility permission is required.
+Focus requests expire after 30 seconds. The web client half loads only in the
+Web/Desktop client, so restart DSH Desktop once after installing this version.
+No Accessibility permission is required.
 
 ## Approvals
 

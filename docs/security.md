@@ -3,7 +3,9 @@
 `dsh-attach` is a control surface for one Harness. Locally it speaks over an
 owner-only socket or named pipe; remotely it can relay that same local protocol
 over an SSH stdio channel. It adds no listener and no second authorization
-layer either way.
+layer either way: the two browser-facing surfaces it registers (`/dsh-attach/interactions`
+and `/dsh-attach/focus`) live on DSH's own web server with its default
+`auth: "required"` admission.
 
 ## Trust boundary
 
@@ -55,6 +57,17 @@ winner) for the Web companion to close the losing native approval panel; it
 cannot approve anything. The route checks `connection.requestRejection` when
 the DSH connection service is available. The settlement log is bounded to 128
 entries and is replayable across a Web reconnect.
+
+## Desktop focus bridge
+
+The TUI's `desktop` command writes a one-shot focus request file (owner-only,
+`0600`, 30-second TTL) and raises the window with `dsh://open`. The Web/Desktop
+client half polls `GET /dsh-attach/focus`, a route on DSH's own web server with
+the default `auth: "required"` admission, and reads/consumes that file to call
+`uiWorkspace.openSession(sessionId)`. No session id travels through the
+`dsh://open` URL, no fixed loopback port is opened, and no wildcard CORS
+allowlist is served; only an authenticated same-origin page can consume the
+focus request.
 
 ## Terminal injection
 
