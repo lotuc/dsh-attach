@@ -190,6 +190,23 @@ function makeClient({
         };
       case 'model.catalog':
         return { groups: [] };
+      case 'permission.catalog':
+        return {
+          supported: true,
+          catalog: {
+            options: [
+              { value: 'read-only', name: 'read-only', description: 'Read-only sandbox' },
+              { value: 'workspace-write', name: 'workspace-write', description: 'Write inside the workspace' },
+              { value: 'danger-full-access', name: 'danger-full-access', description: 'Full file access' },
+              { value: 'auto', name: 'auto', description: 'Review each tool call' },
+            ],
+            defaultOptions: [
+              { value: 'workspace-write', name: 'workspace-write', description: 'Write inside the workspace' },
+              { value: 'danger-full-access', name: 'danger-full-access', description: 'Full file access' },
+            ],
+            defaultPreset: 'workspace-write',
+          },
+        };
       case 'subagent.summary':
         return { running: 0 };
       default:

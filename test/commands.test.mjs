@@ -73,6 +73,21 @@ function fakeClient() {
           ],
         };
       }
+      if (method === 'permission.catalog') {
+        return {
+          supported: true,
+          catalog: {
+            options: [
+              { value: 'read-only', name: 'read-only', description: 'Read-only sandbox' },
+              { value: 'workspace-write', name: 'workspace-write', description: 'Write inside the workspace' },
+              { value: 'danger-full-access', name: 'danger-full-access', description: 'Full file access' },
+              { value: 'auto', name: 'auto', description: 'Review each tool call' },
+            ],
+            defaultOptions: [{ value: 'workspace-write', name: 'workspace-write' }],
+            defaultPreset: 'workspace-write',
+          },
+        };
+      }
       throw new Error(`unexpected request ${method}`);
     },
   };
@@ -337,12 +352,9 @@ test('completes nested Host subcommands such as /goal', async () => {
   );
 });
 
-test('completes Host permission presets', async () => {
-  const [item] = mergeHostCommands([], [{
-    name: 'permission',
-    description: 'Switch the permission preset',
-    argumentHint: '<preset>',
-  }]);
+test('completes Host permission presets through the catalog', async () => {
+  const client = fakeClient();
+  const [item] = localCommandItems(client, { sessionId: 's1' }).filter((entry) => entry.name === 'permission');
   assert.deepEqual(
     (await item.getArgumentCompletions('')).map((entry) => entry.value),
     ['read-only', 'workspace-write', 'danger-full-access', 'auto'],

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import test from 'node:test';
 
 import { expectRouteError, withAttachHost } from './helpers/attach-host.mjs';
@@ -77,6 +78,31 @@ test('workspace and preset discovery degrades when optional services are absent'
     delete services.agentPresets;
     assert.deepEqual(await client.request('session.presets'), { supported: false, presets: [] });
     services.agentPresets = presets;
+  });
+});
+
+test('permission.catalog reads the 0.3 preset catalog and degrades without the service', async () => {
+  await withAttachHost(async ({ client, services, state, calls }) => {
+    assert.deepEqual(await client.request('permission.catalog'), {
+      supported: true,
+      catalog: state.permissionCatalog,
+    });
+    assert.ok(calls.some((call) => call[0] === 'permissionPresets.catalog'));
+
+    const presets = services.permissionPresets;
+    delete services.permissionPresets;
+    assert.deepEqual(await client.request('permission.catalog'), { supported: false });
+    services.permissionPresets = presets;
+  });
+});
+
+test('permission catalog changes are broadcast to connected terminals', async () => {
+  await withAttachHost(async ({ client, listeners }) => {
+    const emit = listeners.get('permission-presets/catalog-changed');
+    assert.equal(typeof emit, 'function', 'the server subscribes to permission-presets/catalog-changed');
+    const changed = once(client, 'permission-catalog-changed');
+    emit();
+    await changed;
   });
 });
 

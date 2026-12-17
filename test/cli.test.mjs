@@ -188,7 +188,7 @@ test('validates exec flag values and incompatibilities', () => {
   usageError(['--exec', '-s', 's1', '-p', 'x', '-C', '/work'], /--cwd only applies to a new session/u);
   usageError(['--exec', '--new', '-s', 's1', '-p', 'x'], /either --new or --session/u);
   usageError(['--exec', '--list', '-p', 'x'], /--exec cannot be combined with --list/u);
-  usageError(['--exec', '-p', 'x', '--permission', 'root'], /--permission must be one of/u);
+  usageError(['--exec', '-p', 'x', '--permission', ''], /--permission needs a non-empty preset value/u);
   usageError(['--exec', '-p', 'x', '--model', 'no-slash'], /provider\/model/u);
   usageError(['--exec', '-p', 'x', '--title', '   '], /--title needs/u);
   usageError(['--exec', '-p', 'x', '--tag', '   '], /--tag needs/u);

@@ -185,6 +185,18 @@ export function createHostFixture() {
       pinnedSessionIds: [],
     },
     workspaceFollowError: null,
+    permissionCatalog: {
+      options: [
+        { value: 'read-only', name: 'read-only', description: 'Read-only sandbox' },
+        { value: 'workspace-write', name: 'workspace-write', description: 'Write inside the workspace and permitted temporary directories' },
+        { value: 'danger-full-access', name: 'danger-full-access', description: 'Full file access without approval prompts' },
+      ],
+      defaultOptions: [
+        { value: 'workspace-write', name: 'workspace-write', description: 'Write inside the workspace and permitted temporary directories' },
+        { value: 'danger-full-access', name: 'danger-full-access', description: 'Full file access without approval prompts' },
+      ],
+      defaultPreset: 'workspace-write',
+    },
     attachWait: null,
     loggerThrows: false,
     disposerThrows: false,
@@ -443,6 +455,12 @@ export function createHostFixture() {
 
   const services = {
     agents: { get: (sessionId) => liveAgents.get(String(sessionId)) },
+    permissionPresets: {
+      catalog() {
+        calls.push(['permissionPresets.catalog']);
+        return state.permissionCatalog;
+      },
+    },
     modelController: {
       async catalog() {
         calls.push(['model.catalog']);

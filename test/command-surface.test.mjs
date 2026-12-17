@@ -34,6 +34,11 @@ function fakeClient() {
         case 'skill.list': return { skills: [] };
         case 'session.presets': return { supported: true, presets: [] };
         case 'model.catalog': return { groups: [] };
+        case 'permission.catalog':
+          return {
+            supported: true,
+            catalog: { options: [{ value: 'workspace-write', name: 'workspace-write' }], defaultOptions: [], defaultPreset: 'workspace-write' },
+          };
         default: return {};
       }
     },

@@ -33,9 +33,20 @@ function finish(client, sessionId, reason = { kind: 'complete' }) {
   frame(client, sessionId, 'turn/end', { turn: 1, reason });
 }
 
-function fakeClient({ sessionId = 's1', items = [], onPrompt } = {}) {
+function fakeClient({ sessionId = 's1', items = [], onPrompt, permissionCatalog } = {}) {
   const client = new EventEmitter();
   client.requests = [];
+  const catalog = permissionCatalog ?? {
+    options: [
+      { value: 'workspace-write', name: 'workspace-write', description: 'Workspace only' },
+      { value: 'danger-full-access', name: 'danger-full-access', description: 'Full access' },
+    ],
+    defaultOptions: [
+      { value: 'workspace-write', name: 'workspace-write', description: 'Workspace only' },
+      { value: 'danger-full-access', name: 'danger-full-access', description: 'Full access' },
+    ],
+    defaultPreset: 'workspace-write',
+  };
   client.request = async (method, params = {}) => {
     client.requests.push({ method, params });
     switch (method) {
@@ -58,6 +69,8 @@ function fakeClient({ sessionId = 's1', items = [], onPrompt } = {}) {
         return { supported: true, directory: params.directory, registered: true, directories: [params.directory], pending: [] };
       case 'commands.execute':
         return { executed: true, commandId: 'permission', result: undefined };
+      case 'permission.catalog':
+        return { supported: true, catalog };
       case 'session.selectModelOnly':
         return { selection: { provider: params.provider, model: params.model } };
       case 'session.rename':
@@ -823,17 +836,41 @@ test('applies --permission before the prompt', async () => {
   assert.ok(methods.indexOf('commands.execute') < methods.indexOf('session.prompt'));
 });
 
-test('validates --permission and --model before touching the Host', async () => {
+test('validates --permission against the Host catalog and --model before the session', async () => {
   const client = fakeClient();
   await assert.rejects(
     runExec(client, { prompt: 'work', permission: 'root' }),
-    (error) => error?.code === 'attach/exec-permission',
+    (error) => error?.code === 'attach/exec-permission' && /workspace-write/.test(error.message),
   );
+  assert.deepEqual(client.requests.map((entry) => entry.method), ['permission.catalog']);
+
+  const modelClient = fakeClient();
   await assert.rejects(
-    runExec(client, { prompt: 'work', model: 'no-slash' }),
+    runExec(modelClient, { prompt: 'work', model: 'no-slash' }),
     (error) => error?.code === 'attach/exec-model',
   );
-  assert.deepEqual(client.requests, []);
+  assert.deepEqual(modelClient.requests, []);
+});
+
+test('accepts a custom preset from the Host catalog', async () => {
+  const client = fakeClient({
+    sessionId: 'new-1',
+    permissionCatalog: {
+      options: [
+        { value: 'read-only', name: 'Read-only' },
+        { value: 'workspace-write', name: 'Workspace' },
+      ],
+      defaultOptions: [{ value: 'workspace-write', name: 'Workspace' }],
+      defaultPreset: 'workspace-write',
+    },
+    onPrompt: (fake) => {
+      frame(fake, 'new-1', 'turn/start', { turn: 1 });
+      finish(fake, 'new-1');
+    },
+  });
+  await runExec(client, { prompt: 'work', permission: 'read-only' });
+  const command = client.requests.find((entry) => entry.method === 'commands.execute');
+  assert.equal(command.params.line, '/permission read-only');
 });
 
 test('fails clearly when the Host rejects --permission', async () => {
@@ -844,7 +881,7 @@ test('fails clearly when the Host rejects --permission', async () => {
     return request(method, params);
   };
   await assert.rejects(
-    runExec(client, { prompt: 'work', permission: 'auto' }),
+    runExec(client, { prompt: 'work', permission: 'danger-full-access' }),
     (error) => error?.code === 'attach/exec-permission' && /cannot apply/u.test(error.message),
   );
 });
@@ -1120,7 +1157,7 @@ test('fails clearly when the Host has no command registry', async () => {
   const client = fakeClient({ sessionId: 'new-1' });
   client.host = { capabilities: [] };
   await assert.rejects(
-    runExec(client, { prompt: 'work', permission: 'auto' }),
+    runExec(client, { prompt: 'work', permission: 'danger-full-access' }),
     (error) => error?.code === 'attach/exec-permission' && /commands are unavailable/u.test(error.message),
   );
 });
