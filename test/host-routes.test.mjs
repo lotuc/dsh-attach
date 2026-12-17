@@ -240,6 +240,19 @@ test('session.open replaces env and reports a failed follow pump', async () => {
     assert.deepEqual(plainFollow.address, { kind: 'session', sessionId: 'child2' });
     assert.equal(plainFollow.activate, true, 'empty parentSessionId is an ordinary open');
 
+    await client.request('session.open', { sessionId: 'passive-1', activate: false });
+    const passiveFollow = calls.filter((call) => call[0] === 'session.follow').at(-1)[1];
+    assert.deepEqual(passiveFollow.address, { kind: 'session', sessionId: 'passive-1' });
+    assert.equal(passiveFollow.activate, undefined, 'explicit activate: false stays passive');
+
+    // Cold session model switch resolves via sessionController.resolveAgent
+    // instead of racing with follow()'s async activation.
+    state.resolveAgentResult = { agent: services.agents.get('s1') };
+    const coldSelected = await client.request('session.selectModelOnly', { provider: 'p', model: 'm' });
+    state.resolveAgentResult = undefined;
+    assert.deepEqual(coldSelected, { selected: { provider: 'p', model: 'm' }, scope: 'session' });
+    assert.equal(calls.some((call) => call[0] === 'session.resolveAgent' && call[1] === 'passive-1'), true);
+
     state.followError = Object.assign(new Error('follow failed'), { code: 'session/follow-failed' });
     const errorSeen = once(client, 'session-error');
     await client.request('session.open', { sessionId: 's3' });
