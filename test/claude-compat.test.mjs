@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
@@ -670,4 +671,23 @@ test('defaults waitSubagents to true and honors DSH_ATTACH_WAIT_SUBAGENTS=0', as
     assert.equal(code, 0);
   }
   assert.deepEqual(seen, [true, false, false]);
+});
+
+test('ClaudeStreamWriter queues frames under stdout backpressure until drain', () => {
+  const emitter = new EventEmitter();
+  const written = [];
+  let hold = true;
+  emitter.write = (chunk) => {
+    written.push(JSON.parse(chunk));
+    return !hold;
+  };
+  const writer = new ClaudeStreamWriter({ stdout: emitter, outputFormat: 'stream-json' });
+  writer.emit({ type: 'a' });
+  writer.emit({ type: 'b' });
+  writer.emit({ type: 'c' });
+  assert.deepEqual(written, [{ type: 'a' }]);
+
+  hold = false;
+  emitter.emit('drain');
+  assert.deepEqual(written, [{ type: 'a' }, { type: 'b' }, { type: 'c' }]);
 });

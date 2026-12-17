@@ -1899,3 +1899,71 @@ test('ACP refreshes permission catalog on permission-catalog-changed and retries
     await io.stop();
   }
 });
+
+test('ACP respects stdout backpressure and coalesces queued text chunks until drain', async () => {
+  const { PassThrough } = await import('node:stream');
+  const stdin = new PassThrough();
+  const stdout = new PassThrough();
+  const written = [];
+  let hold = false;
+  const origWrite = stdout.write.bind(stdout);
+  stdout.write = (chunk, ...rest) => {
+    written.push(JSON.parse(String(chunk)));
+    origWrite(chunk, ...rest);
+    if (hold) return false;
+    return true;
+  };
+
+  const sessionClient = makeClient({ defaultSessionId: 's1' });
+  const controlClient = makeClient({ defaultSessionId: 's1' });
+  const server = new AcpServer({
+    stdin,
+    stdout,
+    stderr: new PassThrough(),
+    installSignals: false,
+    createClient: async (kind) => (kind === 'control' ? controlClient : sessionClient),
+  });
+  const run = server.run();
+  try {
+    stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'session/new', params: { cwd: '/work' } })}\n`);
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    const promptSent = waitForRequest(sessionClient, 'session.prompt');
+    stdin.write(`${JSON.stringify({
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'session/prompt',
+      params: { sessionId: 's1', prompt: [{ type: 'text', text: 'go' }] },
+    })}\n`);
+    await promptSent;
+    sessionClient.emit('frame', frameEvent('s1', 'turn/start', { turn: 1 }));
+
+    // Trigger backpressure on the first chunk; subsequent chunks should queue and coalesce.
+    hold = true;
+    written.length = 0;
+    sessionClient.emit('frame', {
+      sessionId: 's1',
+      frame: { type: 'assistant-stream', frame: { type: 'chunk', chunk: { type: 'text-delta', text: 'A' } } },
+    });
+    sessionClient.emit('frame', {
+      sessionId: 's1',
+      frame: { type: 'assistant-stream', frame: { type: 'chunk', chunk: { type: 'text-delta', text: 'B' } } },
+    });
+    sessionClient.emit('frame', {
+      sessionId: 's1',
+      frame: { type: 'assistant-stream', frame: { type: 'chunk', chunk: { type: 'text-delta', text: 'C' } } },
+    });
+    assert.equal(written.length, 1);
+    assert.equal(written[0].params.update.content.text, 'A');
+
+    hold = false;
+    stdout.emit('drain');
+    assert.equal(written.length, 2);
+    assert.equal(written[1].params.update.content.text, 'BC');
+
+    sessionClient.emit('frame', frameEvent('s1', 'turn/end', { turn: 1, reason: { kind: 'complete' } }));
+    await new Promise((resolve) => setTimeout(resolve, 15));
+  } finally {
+    stdin.end();
+    await run;
+  }
+});
